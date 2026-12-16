@@ -1,16 +1,566 @@
-# GATE LM-00: Project setup and preflight
+# LM-00: Project Setup and Environment Preflight
 
-You are GitHub Copilot Agent implementing **only LM-00** in this standalone Python MCP gateway repository. Read `AGENTS.md`, `README.md`, `docs/architecture.md`, and inspect every scaffold file. Inspect git status and preserve unrelated work. Do not implement LM-01+ or contact remote hosts.
+**Project:** LM Studio Multi-Instance MCP Gateway  
+**Implementation language:** Python 3.12+  
+**MCP transport:** stdio  
+**Execution environment:** Windows / Visual Studio Code / GitHub Copilot Agent  
+**Status:** Implementation authorised for LM-00 only
 
-## Tasks
-1. Verify Windows environment, Python >=3.12, VS Code, LM Studio installation/version if accessible, and local API availability without changing LM Studio state. Record actual results; do not assume installed versions.
-2. Verify current official MCP Python SDK and LM Studio APIs against available documentation. Choose and pin compatible dependencies with a reproducible install procedure; do not fabricate version numbers.
-3. Finish package entrypoint, lint/test configuration, developer commands and packaging metadata. Keep the server non-operational until LM-01 rather than claim working inference.
-4. Provide `docs/setup-windows.md`, a VS Code MCP example with explicit Python interpreter path guidance, and safe example configuration. Never embed credentials.
-5. Add tests for package import and configuration examples. Run actual tests and report output.
+---
 
-## Stop conditions
-Stop if a dependency cannot be installed or required version cannot be confirmed; report BLOCKED, not PASS. No commits, pushes, model loading, database changes or publication.
+## 0. Objective
 
-## Handback
-Files changed; environment facts; pinned dependencies; exact commands and test output; PASS/PASS_WITH_LIMITATIONS/BLOCKED/FAIL; NOT RUN checks; request approval for LM-01.
+Establish a reproducible, isolated Python development environment for the LM Studio Multi-Instance MCP Gateway.
+
+The project will eventually allow GitHub Copilot to delegate inference tasks to models hosted by multiple LM Studio instances.
+
+**This assignment is limited to project setup, dependency management, configuration scaffolding and offline validation.**
+
+Do not implement LM Studio connectivity, model discovery, model loading, inference execution or task orchestration during this gate.
+
+The required outcome is a working Python development environment ready for LM-01.
+
+## 1. Authoritative project instructions
+
+Before making changes:
+
+1. Read `AGENTS.md`.
+2. Read `README.md`.
+3. Read `docs/architecture.md`.
+4. Read `docs/validation-matrix.md`.
+5. Inspect `pyproject.toml`.
+6. Inspect `.gitignore`.
+7. Inspect `.vscode/mcp.example.json`.
+8. Inspect `config/instances.example.yaml`.
+9. Inspect the existing `src/`, `tests/`, `prompts/` and `skills/` directories.
+10. Record the current repository status.
+
+Preserve existing files and validated behaviour.
+
+Do not recreate files that already satisfy the requirements.
+
+Do not overwrite unrelated work.
+
+If an existing project convention conflicts with this prompt, identify the conflict before changing it.
+
+## 2. Architecture decisions
+
+The following decisions are authoritative.
+
+### Python runtime
+
+Use Python 3.12 or newer.
+
+Do not automatically install or upgrade Python.
+
+Do not modify another Python installation.
+
+If a suitable interpreter is unavailable, report BLOCKED and identify the required prerequisite.
+
+### MCP implementation
+
+Use the official Python MCP SDK.
+
+Use **stdio** as the initial MCP transport.
+
+Do not introduce:
+
+- FastAPI.
+- Uvicorn.
+- A standalone HTTP server.
+- Node.js as an application runtime.
+- A database for configuration or task storage.
+- Docker as a prerequisite.
+
+These technologies are not required for LM-00.
+
+### LM Studio communication
+
+Future LM Studio communication will use HTTPX.
+
+The gateway must eventually support multiple configured LM Studio instances.
+
+GitHub Copilot remains responsible for selecting the model and execution instance.
+
+Do not implement these capabilities during LM-00.
+
+## 3. Python environment isolation
+
+Create a project-local virtual environment:
+
+`.venv`
+
+Requirements:
+
+1. Use the verified Python 3.12+ interpreter.
+2. Create the virtual environment inside the project.
+3. Install project dependencies only into that environment.
+4. Ensure `.venv` is excluded from Git.
+5. Do not modify system-wide Python packages.
+6. Do not modify the system PATH.
+7. Do not install packages globally.
+8. Do not modify other Python projects.
+9. Do not alter existing Windows authentication or security settings.
+
+Record the actual Python executable used.
+
+All subsequent development and testing commands must use the project virtual environment.
+
+## 4. Dependency management
+
+Inspect the existing `pyproject.toml`.
+
+Required dependencies:
+
+- Official Python MCP SDK.
+- HTTPX.
+- Pydantic.
+- PyYAML.
+
+Required development dependencies:
+
+- Pytest.
+- pytest-asyncio.
+- RESPX.
+- Ruff.
+
+### Version selection
+
+Determine compatible versions using available package metadata and documentation.
+
+Do not invent package versions.
+
+Use supported versions compatible with the selected Python interpreter.
+
+### Reproducibility
+
+Establish a reproducible dependency-management mechanism.
+
+Acceptable approaches include:
+
+- A supported lockfile generated by a dependency-management tool.
+- A fully resolved constraints file.
+- Another documented mechanism providing equivalent reproducibility.
+
+Record:
+
+- Dependency-management tool.
+- Tool version.
+- Python version.
+- Resolved package versions.
+- Lockfile or constraints-file location.
+
+Ensure the installation procedure uses the locked dependency set.
+
+Do not claim dependency reproducibility solely because `pyproject.toml` exists.
+
+### Installation failure
+
+If dependencies cannot be resolved or installed:
+
+1. Stop dependent implementation work.
+2. Preserve diagnostics.
+3. Report the failing package or operation.
+4. Identify the specific blocker.
+
+Do not silently substitute unrelated packages.
+
+## 5. Project structure
+
+Preserve the existing project structure.
+
+Expected directories:
+
+- `src/lmstudio_mcp/`
+- `config/`
+- `tests/`
+- `docs/`
+- `prompts/`
+- `skills/lmstudio-local-delegation/`
+- `.vscode/`
+
+Create missing directories only when required.
+
+### Python package
+
+Ensure the project can be installed in editable mode.
+
+Verify that:
+
+- The package metadata is valid.
+- The package imports successfully.
+- The package structure is discoverable.
+- Test discovery works.
+- Development dependencies are available.
+
+### Entry point
+
+Preserve or establish the intended MCP server entry point.
+
+The entry point must not falsely indicate that a functional MCP server has been implemented.
+
+It is acceptable for the entry point to report that LM-01 implementation is pending.
+
+Do not implement MCP tools during LM-00.
+
+## 6. Configuration scaffolding
+
+Inspect:
+
+`config/instances.example.yaml`
+
+Ensure the example demonstrates:
+
+- A stable instance identifier.
+- Display name.
+- Configurable endpoint.
+- Enabled status.
+- Authentication configuration.
+- Credential reference.
+- Connection timeout.
+- Inference timeout.
+- Maximum concurrent tasks.
+- Automatic model-loading policy.
+- Automatic model-unloading policy.
+
+The initial example may use:
+
+`http://127.0.0.1:1234`
+
+This is an illustrative local endpoint, not evidence that LM Studio is running.
+
+### Security requirements
+
+- No embedded credentials.
+- No API tokens committed to Git.
+- No automatic network scanning.
+- No unapproved remote endpoints.
+- No certificate-validation bypass.
+- No automatic model loading.
+
+Ensure local configuration files containing secrets are excluded from Git.
+
+### Validation
+
+Validate the configuration file's syntax.
+
+Do not require a running LM Studio instance for configuration validation.
+
+Full instance-registry validation belongs to LM-01.
+
+## 7. Visual Studio Code configuration
+
+Inspect:
+
+`.vscode/mcp.example.json`
+
+The example must use the MCP configuration format supported by the installed VS Code version.
+
+### Interpreter selection
+
+Do not rely on an ambiguous global `python` command.
+
+Document how the MCP server is launched using the project-specific virtual-environment interpreter.
+
+The Windows installation instructions must explain how to determine and configure the correct interpreter path.
+
+Avoid hard-coded user-profile paths.
+
+### Transport
+
+Configure stdio transport.
+
+Do not configure the Python MCP gateway as an HTTP server.
+
+### Validation boundary
+
+During LM-00, validate:
+
+- Configuration syntax.
+- Command structure.
+- Interpreter-path guidance.
+- Compatibility with the documented VS Code configuration format.
+
+Do not claim successful MCP tool discovery or connection unless it has actually been tested.
+
+Functional MCP connectivity belongs to LM-01.
+
+## 8. Windows setup documentation
+
+Create or update:
+
+`docs/setup-windows.md`
+
+Include:
+
+1. Prerequisites.
+2. Supported Python version.
+3. Virtual-environment creation.
+4. Environment activation.
+5. Dependency installation.
+6. Reproducible dependency restoration.
+7. Package installation.
+8. Running tests.
+9. Running Ruff.
+10. VS Code interpreter selection.
+11. MCP configuration location.
+12. Configuration-file setup.
+13. Common setup failures.
+14. Environment recovery instructions.
+
+Use commands appropriate for Windows PowerShell.
+
+Commands must be copy-ready and must not require modifying global execution policy or system PATH.
+
+Document any assumptions.
+
+## 9. Automated tests
+
+Create or update focused tests for LM-00.
+
+Required coverage:
+
+### Package validation
+
+- Package imports successfully.
+- Package metadata is valid.
+- Expected modules are discoverable.
+
+### Configuration validation
+
+- Example YAML parses successfully.
+- Required example fields are present.
+- No literal credentials are embedded.
+- Local example endpoint is syntactically valid.
+
+### Project validation
+
+- Test discovery succeeds.
+- Development dependencies are available.
+- Ruff executes successfully.
+- Python compilation succeeds.
+
+Do not use synthetic test results.
+
+Execute the actual test commands and record their output.
+
+## 10. LM Studio inspection
+
+LM Studio inspection is optional during LM-00.
+
+If LM Studio is installed and accessible, record:
+
+- Installed version, if available.
+- Whether the local API appears reachable.
+- Whether the expected endpoint is configured.
+
+Do not:
+
+- Start or stop LM Studio.
+- Load models.
+- Unload models.
+- Download models.
+- Submit inference.
+- Change LM Studio settings.
+- Modify network access.
+
+### Important distinction
+
+LM-00 may pass even when LM Studio is unavailable.
+
+LM Studio connectivity is not an LM-00 completion requirement.
+
+Operational connectivity becomes a required acceptance test in LM-01.
+
+## 11. Validation gates
+
+Report each check separately.
+
+| Check | Required result |
+|---|---|
+| Python 3.12+ available | PASS |
+| Project virtual environment | PASS |
+| Dependency installation | PASS |
+| Dependency reproducibility | PASS |
+| Package installation | PASS |
+| Package imports | PASS |
+| Configuration syntax | PASS |
+| Automated scaffold tests | PASS |
+| Ruff execution | PASS |
+| Windows setup documentation | PASS |
+| VS Code configuration review | PASS |
+| LM Studio connectivity | OPTIONAL |
+| MCP tool execution | NOT RUN |
+| Model loading | NOT RUN |
+| Inference execution | NOT RUN |
+
+Do not treat unexecuted checks as successful.
+
+### Status definitions
+
+**PASS**
+
+All mandatory LM-00 acceptance criteria are satisfied.
+
+**PASS_WITH_LIMITATIONS**
+
+Mandatory setup is functional, but a non-blocking limitation remains and is explicitly documented.
+
+**BLOCKED**
+
+A required prerequisite prevents completion.
+
+**FAIL**
+
+An implemented or required validation fails.
+
+Do not assign PASS based solely on source inspection or an implementation summary.
+
+## 12. Scope restrictions
+
+Do not:
+
+- Implement LM-01 through LM-06.
+- Implement model inventory.
+- Implement model loading.
+- Implement inference.
+- Implement task scheduling.
+- Implement background task persistence.
+- Introduce a database.
+- Introduce a web service.
+- Modify other repositories.
+- Modify EPICS or Sales Reporting projects.
+- Change global Python settings.
+- Change Windows security settings.
+- Publish an MCP server.
+- Install or publish a Skill globally.
+- Commit or push.
+
+Do not expand scope to resolve unrelated issues.
+
+If an unexpected prerequisite requires a consequential change, stop and request approval.
+
+## 13. Required handback
+
+Provide the following structured report.
+
+### A. Implementation verdict
+
+PASS / PASS_WITH_LIMITATIONS / BLOCKED / FAIL
+
+### B. Environment
+
+Report:
+
+- Operating system.
+- Python version.
+- Python executable path.
+- Virtual-environment path.
+- Dependency-management tool and version.
+- Dependency lockfile location.
+- MCP SDK version.
+- HTTPX version.
+- Pydantic version.
+- PyYAML version.
+- Pytest version.
+
+Use actual installed values.
+
+### C. Files changed
+
+List:
+
+- Files created.
+- Files modified.
+- Files deliberately preserved.
+
+Include exact paths.
+
+### D. Commands executed
+
+List the actual commands used for:
+
+- Environment creation.
+- Dependency installation.
+- Package installation.
+- Testing.
+- Linting.
+- Configuration validation.
+
+### E. Validation evidence
+
+For each test:
+
+- Test name.
+- Result.
+- Relevant output.
+- Failure details, where applicable.
+
+Distinguish tests executed from tests not run.
+
+### F. Limitations
+
+Identify:
+
+- Missing prerequisites.
+- Unverified assumptions.
+- Unsupported functionality.
+- Deferred tests.
+
+### G. Scope confirmation
+
+Explicitly confirm:
+
+- No model loading.
+- No inference execution.
+- No database changes.
+- No changes outside the authorised project.
+- No commits or pushes.
+- No implementation of subsequent gates.
+
+### H. Next action
+
+Identify the smallest remaining action required to complete LM-00.
+
+If LM-00 passes, request approval to begin LM-01.
+
+Do not automatically proceed.
+
+## 14. Completion criteria
+
+LM-00 is complete only when:
+
+1. The Python environment is isolated.
+2. The project installs successfully.
+3. Dependencies are reproducibly managed.
+4. Required package imports succeed.
+5. Configuration examples validate.
+6. Automated scaffold tests pass.
+7. Ruff executes successfully.
+8. Windows setup documentation is complete.
+9. VS Code MCP configuration is documented.
+10. No unauthorised changes have occurred.
+11. All limitations are reported.
+12. LM-01 remains unimplemented.
+
+### Expected outcome
+
+**LM-00 PROJECT SETUP: PASS**
+
+**PYTHON ENVIRONMENT: VERIFIED**
+
+**DEPENDENCY REPRODUCIBILITY: VERIFIED**
+
+**OFFLINE TESTS: PASS**
+
+**LM STUDIO CONNECTIVITY: OPTIONAL**
+
+**MCP TOOL EXECUTION: NOT RUN**
+
+**MODEL LOADING: NOT RUN**
+
+**INFERENCE: NOT RUN**
+
+**NEXT GATE: LM-01, REQUIRES EXPLICIT APPROVAL**
+
+END OF LM-00.
