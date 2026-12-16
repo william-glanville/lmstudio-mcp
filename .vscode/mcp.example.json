@@ -2,7 +2,7 @@
   "servers": {
     "lmstudio-gateway": {
       "type": "stdio",
-      "command": "python",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
       "args": ["-m", "lmstudio_mcp.server"]
     }
   }

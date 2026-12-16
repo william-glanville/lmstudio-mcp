@@ -7,3 +7,6 @@
 - A local HTTP endpoint is acceptable for loopback only. Remote instances require approved TLS/authentication.
 - Task state durability, cancellation semantics, and queued execution must be explicitly implemented and tested, not inferred from a synchronous HTTP call.
 - Gates 00-06 are sequential, with human approval between them.
+- A future Internal Resource Gateway will remain logically and operationally separate from the LM Studio Inference Gateway. Resource access must not depend on any model and inference tools must not inherit unrestricted filesystem or network permissions.
+- Resource-provider interfaces, identity and authorisation, audit logging, and configuration will remain independent extension areas. See `docs/internal-resource-architecture.md`.
+- Future resource gates require separate approvals and must not alter the validated LM-00 environment or LM Studio instance registry.

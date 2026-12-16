@@ -6,4 +6,5 @@
 - Auto-load installed models only when enabled, supported, safe for active work and resources are sufficiently established. Never auto-evict. When safety cannot be established, return BLOCKED with evidence.
 - Start with stdio MCP, Python 3.12, official MCP SDK, HTTPX, Pydantic, pytest. Verify installed versions and current LM Studio API before implementation.
 - No arbitrary shell, filesystem writes, network scans or repository mutations exposed to delegated local models.
+- Inference tools must not be granted unrestricted internal resource access. Internal-resource capabilities require a separate, explicitly authorised gateway and resource-specific permissions.
 - Provide complete code, tests, changed-file list, actual test output and status: PASS / PASS_WITH_LIMITATIONS / BLOCKED / FAIL. Label unrun tests NOT RUN.
