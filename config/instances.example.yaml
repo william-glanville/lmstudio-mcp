@@ -1,0 +1,15 @@
+instances:
+  - instance_id: local-primary
+    display_name: Local LM Studio
+    base_url: http://127.0.0.1:1234
+    enabled: true
+    authentication_mode: none
+    credential_env: null
+    connection_timeout_seconds: 5
+    inference_timeout_seconds: 180
+    max_concurrent_tasks: 1
+    allow_automatic_loading: true
+    allow_automatic_unloading: false
+    tags: [local]
+# Add explicit allowlisted HTTPS endpoints for trusted network hosts.
+# Never store tokens in this file; reference environment variables.

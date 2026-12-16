@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "lmstudio-gateway": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["-m", "lmstudio_mcp.server"]
+    }
+  }
+}
