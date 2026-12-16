@@ -19,6 +19,15 @@ Use a Python 3.12 virtual environment, install the project in editable mode with
 ## Configuration
 See `config/instances.example.yaml`. Never commit real tokens or secrets. For remote instances, use approved TLS and authentication; do not bypass certificate verification. Do not network scan.
 
+## LM-01 instance registry
+
+LM-01 provides Pydantic validation and loading of an explicit instance allowlist, read-only HTTP health checks and two MCP stdio tools:
+
+- `list_instances`: lists configured instances without network access.
+- `instance_health`: checks only one explicitly configured and enabled instance.
+
+The health adapter does not load or unload models and does not infer or scan endpoints. MCP tool discovery and live health remain separate from offline tests.
+
 ## Internal resource access
 
 The project is being prepared for a future, separately authorised Internal Resource Gateway. That gateway will use explicit provider configuration and permissions for approved local files, network shares, internal databases and services. LM-00.A is architecture-only: no resource provider, filesystem tool, network client or database connection is implemented, and this capability does not depend on a local model.
