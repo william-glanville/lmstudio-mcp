@@ -1,5 +1,4 @@
 import asyncio
-import os
 import secrets
 import time
 from collections.abc import Callable
@@ -10,6 +9,10 @@ from typing import Any
 
 import httpx
 
+from lmstudio_mcp.auth import (
+    MissingInstanceCredentialError,
+    authentication_headers,
+)
 from lmstudio_mcp.health import HealthAdapter
 from lmstudio_mcp.inventory import InventoryAdapter, ModelState
 from lmstudio_mcp.lifecycle import (
@@ -140,8 +143,22 @@ class ReservationManager:
         elif state == "RECOVERY_REQUIRED":
             operations.discard(model_id)
             recovery_operations.add(model_id)
+        elif state == "RESOLVED":
+            operations.discard(model_id)
+            recovery_operations.discard(model_id)
+            for reservation in self._reservations.values():
+                if (
+                    reservation.instance_id == instance_id
+                    and reservation.model_id == model_id
+                    and reservation.state == ReservationState.RECOVERY_REQUIRED
+                ):
+                    self._restore_reservation_after_recovery(
+                        reservation.reservation_id
+                    )
         else:
-            raise ValueError("inference state must be ACTIVE or RECOVERY_REQUIRED")
+            raise ValueError(
+                "inference state must be ACTIVE, RECOVERY_REQUIRED or RESOLVED"
+            )
 
     def _utc_now(self) -> datetime:
         return datetime.now(UTC)
@@ -1251,6 +1268,8 @@ class ReservationManager:
         model_id: str,
         task_id: str,
         lease_seconds: float,
+        *,
+        require_new: bool = False,
     ) -> dict[str, Any]:
         instance = self.registry.get(instance_id)
         if instance is None:
@@ -1291,6 +1310,14 @@ class ReservationManager:
                         ReservationState.ACTIVE,
                     }
                 ):
+                    if require_new:
+                        return self._structured_error(
+                            "RESERVATION_CONFLICT",
+                            "Task ID already has an existing reservation.",
+                            instance_id,
+                            model_id,
+                            task_id,
+                        )
                     return self._reservation_response(existing)
                 return self._structured_error(
                     "RESERVATION_CONFLICT",
@@ -1332,6 +1359,14 @@ class ReservationManager:
                         ReservationState.ACTIVE,
                     }
                 ):
+                    if require_new:
+                        return self._structured_error(
+                            "RESERVATION_CONFLICT",
+                            "Task ID already has an existing reservation.",
+                            instance_id,
+                            model_id,
+                            task_id,
+                        )
                     return self._reservation_response(existing)
                 return self._structured_error(
                     "RESERVATION_CONFLICT",
@@ -1401,6 +1436,93 @@ class ReservationManager:
             "owner_credential": reservation.owner_credential,
             "reason_code": "RESERVATION_GRANTED",
         }
+
+    def reservation_for_task(self, task_id: str) -> dict[str, Any]:
+        reservation_id = self._task_reservations.get(task_id)
+        reservation = (
+            self._reservations.get(reservation_id)
+            if reservation_id is not None
+            else None
+        )
+        if reservation is None:
+            return self._structured_error(
+                "RESERVATION_NOT_FOUND",
+                "No reservation is associated with the task ID.",
+                "",
+                "",
+                task_id,
+            )
+        return self._reservation_response(reservation)
+
+    def validate_reservation(
+        self,
+        reservation_id: str,
+        owner_credential: str,
+        instance_id: str,
+        model_id: str,
+        task_id: str,
+    ) -> dict[str, Any]:
+        reservation = self._reservations.get(reservation_id)
+        if reservation is None:
+            return self._structured_error(
+                "RESERVATION_NOT_FOUND",
+                "Reservation is unknown.",
+                instance_id,
+                model_id,
+                task_id,
+            )
+        if reservation.owner_credential != owner_credential:
+            return self._structured_error(
+                "RESERVATION_OWNER_MISMATCH",
+                "Owner credential does not match the reservation.",
+                instance_id,
+                model_id,
+                task_id,
+            )
+        if (
+            reservation.instance_id != instance_id
+            or reservation.model_id != model_id
+            or reservation.task_id != task_id
+        ):
+            return self._structured_error(
+                "RESERVATION_CONFLICT",
+                "Reservation does not match the selected instance, model and task.",
+                instance_id,
+                model_id,
+                task_id,
+            )
+        if reservation.state == ReservationState.RECOVERY_REQUIRED:
+            return self._structured_error(
+                "RECOVERY_REQUIRED",
+                "Reservation protects an unresolved operation.",
+                instance_id,
+                model_id,
+                task_id,
+            )
+        if reservation.state not in {
+            ReservationState.RESERVED,
+            ReservationState.ACTIVE,
+        }:
+            return self._structured_error(
+                "RESERVATION_EXPIRED",
+                "Reservation is no longer valid.",
+                instance_id,
+                model_id,
+                task_id,
+            )
+        if (
+            reservation.state == ReservationState.RESERVED
+            and reservation.expires_at <= self._utc_now()
+        ):
+            reservation.state = ReservationState.EXPIRED
+            return self._structured_error(
+                "RESERVATION_EXPIRED",
+                "Reservation lease expired before task execution.",
+                instance_id,
+                model_id,
+                task_id,
+            )
+        return self._reservation_response(reservation)
 
     async def renew_reservation(
         self,
@@ -1489,7 +1611,7 @@ class ReservationManager:
                 self._mark_reservation_recovery_required(reservation)
                 return self._structured_error(
                     "RECOVERY_REQUIRED",
-                    "Reservation protects an unresolved model lifecycle operation.",
+                    "Reservation protects an unresolved lifecycle or inference operation.",
                     reservation.instance_id,
                     reservation.model_id,
                     reservation.task_id,
@@ -1527,6 +1649,15 @@ class ReservationManager:
                 reservation.model_id,
                 reservation.task_id,
             )
+        if reservation.expires_at <= self._utc_now():
+            reservation.state = ReservationState.EXPIRED
+            return self._structured_error(
+                "RESERVATION_EXPIRED",
+                "Reservation lease expired before activation.",
+                reservation.instance_id,
+                reservation.model_id,
+                reservation.task_id,
+            )
         if (
             reservation.model_id
             in self._unloading_operations.get(reservation.instance_id, set())
@@ -1541,13 +1672,58 @@ class ReservationManager:
         reservation.state = ReservationState.ACTIVE
         return self._reservation_response(reservation)
 
+    def mark_reservation_recovery_required(
+        self,
+        reservation_id: str,
+        owner_credential: str,
+    ) -> dict[str, Any]:
+        reservation = self._reservations.get(reservation_id)
+        if reservation is None:
+            return self._structured_error(
+                "RESERVATION_NOT_FOUND",
+                "Reservation is unknown.",
+                "",
+                "",
+            )
+        if reservation.owner_credential != owner_credential:
+            return self._structured_error(
+                "RESERVATION_OWNER_MISMATCH",
+                "Owner credential does not match the reservation.",
+                reservation.instance_id,
+                reservation.model_id,
+                reservation.task_id,
+            )
+        if reservation.state not in {
+            ReservationState.RESERVED,
+            ReservationState.ACTIVE,
+            ReservationState.RECOVERY_REQUIRED,
+        }:
+            return self._structured_error(
+                "RESERVATION_CONFLICT",
+                "Only an active or unresolved reservation can require recovery.",
+                reservation.instance_id,
+                reservation.model_id,
+                reservation.task_id,
+            )
+        self._mark_reservation_recovery_required(reservation)
+        return self._reservation_response(reservation)
+
+    def authorization_headers(self, instance: InstanceConfig) -> dict[str, str]:
+        try:
+            return authentication_headers(instance)
+        except MissingInstanceCredentialError:
+            raise ValueError("CREDENTIAL_MISSING") from None
+
     def _loading_headers(self, instance: InstanceConfig) -> dict[str, str]:
-        if instance.authentication_mode != "bearer_env":
-            return {}
-        token = os.environ.get(instance.credential_env or "")
-        if not token:
-            raise ValueError("CREDENTIAL_MISSING")
-        return {"Authorization": f"Bearer {token}"}
+        return self.authorization_headers(instance)
+
+    def loading_operation_status(
+        self,
+        reservation_id: str,
+        model_id: str,
+    ) -> dict[str, Any] | None:
+        operation = self._loading_results.get((reservation_id, model_id))
+        return self._loading_response(operation) if operation is not None else None
 
     def _loading_response(self, operation: LoadingOperation) -> dict[str, Any]:
         completed_at = (
@@ -1858,6 +2034,8 @@ class ReservationManager:
         reservation_id: str,
         owner_credential: str,
         loading_timeout_seconds: float = 300.0,
+        *,
+        allow_unloading: bool = True,
     ) -> dict[str, Any]:
         result = await self._load_model_operation(
             instance_id,
@@ -1865,6 +2043,7 @@ class ReservationManager:
             reservation_id,
             owner_credential,
             loading_timeout_seconds,
+            allow_unloading=allow_unloading,
         )
         return await self._add_loading_diagnostics(result)
 
@@ -1875,6 +2054,8 @@ class ReservationManager:
         reservation_id: str,
         owner_credential: str,
         loading_timeout_seconds: float = 300.0,
+        *,
+        allow_unloading: bool = True,
     ) -> dict[str, Any]:
         instance = self.registry.get(instance_id)
         reservation = self._reservations.get(reservation_id)
@@ -1964,6 +2145,28 @@ class ReservationManager:
             return eligibility
 
         gateway_unloaded_models: list[str] = []
+        if eligibility.get("unloading_required") and not allow_unloading:
+            now = self._utc_now()
+            operation = LoadingOperation(
+                instance_id=instance_id,
+                model_id=model_id,
+                reservation_id=reservation_id,
+                status=LoadingOperationStatus.BLOCKED,
+                started_at=now,
+                completed_at=now,
+                loading_attempted=False,
+                loading_succeeded=False,
+                readiness_confirmed=False,
+                endpoint="/api/v1/models/load",
+                reason_code="MODEL_LOAD_BLOCKED",
+                diagnostic=(
+                    "This loading request is not authorised to unload another model."
+                ),
+                idle_models_before=eligibility.get("idle_loaded_models", []),
+            )
+            self._loading_results[result_key] = operation
+            return self._loading_response(operation)
+
         if eligibility.get("unloading_required"):
             unload_model_id = eligibility.get("unload_model_id")
             if not isinstance(unload_model_id, str):
@@ -2214,6 +2417,27 @@ class ReservationManager:
                 ),
                 timeout=loading_timeout_seconds,
             )
+        except asyncio.CancelledError:
+            async with lock:
+                operation.completed_at = self._utc_now()
+                if operation.loading_attempted:
+                    operation.status = LoadingOperationStatus.RECOVERY_REQUIRED
+                    operation.reason_code = "LOADING_OUTCOME_UNCERTAIN"
+                    operation.diagnostic = (
+                        "The loading request was cancelled after it may have reached "
+                        "the runtime; reconciliation is required."
+                    )
+                    self._mark_reservation_recovery_required(reservation)
+                else:
+                    operation.status = LoadingOperationStatus.READINESS_UNKNOWN
+                    operation.reason_code = "READINESS_UNKNOWN"
+                    operation.diagnostic = (
+                        "The loading request was cancelled before it was sent."
+                    )
+                    self._loading_operations.setdefault(instance_id, set()).discard(
+                        model_id
+                    )
+            raise
         except TimeoutError:
             async with lock:
                 operation.completed_at = self._utc_now()
@@ -2350,6 +2574,17 @@ class ReservationManager:
                 ),
                 timeout=loading_timeout_seconds,
             )
+        except asyncio.CancelledError:
+            async with lock:
+                operation.status = LoadingOperationStatus.RECOVERY_REQUIRED
+                operation.completed_at = self._utc_now()
+                operation.reason_code = "READINESS_UNKNOWN"
+                operation.diagnostic = (
+                    "Readiness confirmation was cancelled after the loading request "
+                    "was sent; runtime reconciliation is required."
+                )
+                self._mark_reservation_recovery_required(reservation)
+            raise
         except (TimeoutError, httpx.HTTPError):
             ready = False
             reason = "READINESS_UNKNOWN"
@@ -2363,6 +2598,17 @@ class ReservationManager:
                 ),
                 timeout=min(loading_timeout_seconds, instance.connection_timeout_seconds),
             )
+        except asyncio.CancelledError:
+            async with lock:
+                operation.status = LoadingOperationStatus.RECOVERY_REQUIRED
+                operation.completed_at = self._utc_now()
+                operation.reason_code = "READINESS_UNKNOWN"
+                operation.diagnostic = (
+                    "Runtime inventory confirmation was cancelled after the loading "
+                    "request was sent; reconciliation is required."
+                )
+                self._mark_reservation_recovery_required(reservation)
+            raise
         except (TimeoutError, httpx.HTTPError, ValueError):
             loaded_after = None
 
@@ -2571,14 +2817,14 @@ class ReservationManager:
             eligibility, reason = "BLOCKED", "MODEL_UNLOADING"
         elif self._resource_evidence.get(instance_id) == "INSUFFICIENT":
             eligibility, reason = "BLOCKED", "RESOURCE_UNAVAILABLE"
-        elif not instance.allow_automatic_loading:
-            eligibility, reason = "BLOCKED", "MODEL_LOAD_BLOCKED"
         elif instance.operating_mode != "TRUSTED_EXCLUSIVE":
             eligibility, reason = "BLOCKED", "READINESS_UNKNOWN"
         elif unknown_models:
             eligibility, reason = "UNKNOWN", "LIFECYCLE_STATE_UNKNOWN"
         elif model.get("state") == ModelState.LOADED:
             eligibility, reason = "ELIGIBLE", "MODEL_ALREADY_LOADED"
+        elif not instance.allow_automatic_loading:
+            eligibility, reason = "BLOCKED", "MODEL_LOAD_BLOCKED"
         elif protected_models:
             eligibility, reason = "BLOCKED", "PROTECTED_MODEL_PRESENT"
         elif idle_loaded_models and not policy_permits_unload:

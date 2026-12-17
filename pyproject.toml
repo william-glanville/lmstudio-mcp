@@ -7,7 +7,13 @@ name = "lmstudio-mcp-gateway"
 version = "0.1.0"
 description = "Multi-instance LM Studio MCP gateway scaffold"
 requires-python = ">=3.12"
-dependencies = ["mcp", "httpx", "pydantic>=2", "PyYAML"]
+dependencies = [
+    "mcp",
+    "httpx",
+    "pydantic>=2",
+    "PyYAML",
+    "jsonschema>=4.26,<5",
+]
 
 [project.optional-dependencies]
 test = ["pytest", "pytest-asyncio", "respx", "ruff"]

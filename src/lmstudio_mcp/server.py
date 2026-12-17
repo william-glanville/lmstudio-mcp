@@ -1,6 +1,7 @@
 """LM-01 MCP stdio server for instance registry and read-only health checks."""
 
 import asyncio
+from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
@@ -8,11 +9,13 @@ from lmstudio_mcp.health import HealthAdapter
 from lmstudio_mcp.inventory import InventoryAdapter
 from lmstudio_mcp.registry import load_registry
 from lmstudio_mcp.reservations import DEFAULT_LEASE_SECONDS, ReservationManager
+from lmstudio_mcp.tasks import TaskManager
 
 registry = load_registry()
 health_adapter = HealthAdapter()
 inventory_adapter = InventoryAdapter()
 reservation_manager = ReservationManager(registry, health_adapter, inventory_adapter)
+task_manager = TaskManager(reservation_manager)
 server = MCPServer(name="lmstudio-instance-registry", version="0.1.0")
 
 
@@ -260,6 +263,52 @@ async def load_model(
         owner_credential,
         loading_timeout_seconds,
     )
+
+
+@server.tool(
+    name="submit_task",
+    description="Execute a bounded inference task on the explicitly selected LM Studio instance and model.",
+)
+async def submit_task(
+    task_id: str,
+    instance_id: str,
+    model_id: str,
+    prompt: str,
+    output_mode: Literal["text", "json"],
+    timeout_seconds: float,
+    max_output_tokens: int,
+    json_schema: dict[str, Any] | None = None,
+    reservation_id: str | None = None,
+    owner_credential: str | None = None,
+) -> dict[str, Any]:
+    return await task_manager.submit_task(
+        task_id,
+        instance_id,
+        model_id,
+        prompt,
+        output_mode,
+        timeout_seconds,
+        max_output_tokens,
+        json_schema,
+        reservation_id,
+        owner_credential,
+    )
+
+
+@server.tool(
+    name="task_status",
+    description="Read the current process-local status of a submitted inference task.",
+)
+async def task_status(task_id: str) -> dict[str, Any]:
+    return task_manager.task_status(task_id)
+
+
+@server.tool(
+    name="cancel_task",
+    description="Report whether a task can be cancelled; LM Studio cancellation is currently unsupported.",
+)
+async def cancel_task(task_id: str) -> dict[str, Any]:
+    return task_manager.cancel_task(task_id)
 
 
 async def run() -> None:

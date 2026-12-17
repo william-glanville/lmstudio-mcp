@@ -1,6 +1,6 @@
 # LM Studio Multi-Instance MCP Gateway
 
-**Status:** LM-00 environment setup and LM-00.A architecture preparation reported complete. LM Studio connectivity, model management and inference remain unimplemented; runtime verification is pending LM-01.
+**Status:** LM-00 through LM-03B.V Revision 3 are complete, with LM-03B.V accepted with limitations. LM-04 task execution is implemented and verified offline; live inference has not been run.
 
 ## Architecture
 Python 3.12+, official MCP Python SDK (stdio), HTTPX for LM Studio APIs, Pydantic for validation, pytest for tests. One configured local instance first; additional allowlisted network instances later. GitHub Copilot chooses both instance and model; gateway validates and executes without silent substitution.
@@ -51,6 +51,14 @@ The gateway can identify and unload loaded models only when its own workload, re
 `model_lifecycle_policy` supports `RETAIN_LOADED` (default) and `MANAGED_IDLE_EVICTION`. Managed eviction additionally requires `allow_automatic_unloading: true` and `TRUSTED_EXCLUSIVE`; the effective `local-primary` configuration enables it. The gateway protects active workloads, valid reservations, unresolved operations and recovery-required models. Unknown RAM/VRAM remains `OPERATOR_PROVISIONED_UNVERIFIED` under operator-managed provisioning; explicit resource insufficiency blocks loading.
 
 `TRUSTED_EXCLUSIVE` is an administrator-declared operating assumption, not a technical barrier to external applications. The gateway cannot observe their prompts or use, so idle status describes only gateway-tracked work. Reservations and lifecycle state are in-memory and single-process; restart or a second gateway process cannot recover or coordinate them. LM-03B.V Revision 3 switching was verified on `local-primary` and accepted with limitations: Nemotron was loaded, idle Phi was gateway-unloaded, and the test reservation was released. Resource capacity remains `OPERATOR_PROVISIONED_UNVERIFIED`.
+
+## LM-04 bounded task execution
+
+LM-04 adds synchronous `submit_task`, `task_status` and `cancel_task` tools. Submission requires an explicit task, instance, model, prompt, output mode, timeout and output-token limit. The gateway sends requests only to the selected instance's `/v1/chat/completions` endpoint; it does not select or fail over to another model or instance.
+
+Text output is returned as generated, without independent verification. JSON mode requires a caller-supplied JSON Schema, requests structured output, parses the response and validates it without repairing or regenerating invalid output. Task IDs and cached results are process-local; duplicates do not re-execute, but state does not survive restart. LM Studio cancellation is unsupported, so `cancel_task` never claims that inference stopped. Runtime uncertainty after a timeout or interrupted response keeps the reservation protected and blocks conflicting work on that instance.
+
+Default limits are 128 task-ID characters (hard maximum 256), 32 KiB per prompt (maximum 32 KiB), 4,096 output tokens (maximum 4,096), 1 MiB per HTTP response (maximum 1 MiB), 256 KiB per structured result (maximum 256 KiB and no larger than the response limit), 64 KiB per JSON Schema (maximum 64 KiB), 3,600 seconds per task (maximum 3,600), and 300 seconds per model-load operation (maximum 300). `TaskExecutionLimits` permits values from 1 through each listed maximum. The configured instance inference timeout may be stricter. Model loading is allowed only with sufficient resource evidence and without evicting another loaded model. If those conditions are not met, submission returns `MODEL_LOAD_BLOCKED`; an already loaded selected model can be used without resource-based auto-loading. Offline tests mock all inference calls; live inference remains NOT RUN and requires separate approval.
 
 ## Internal resource access
 

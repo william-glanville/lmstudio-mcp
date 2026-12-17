@@ -1,9 +1,12 @@
-import os
 from enum import StrEnum
 from typing import Any
 
 import httpx
 
+from lmstudio_mcp.auth import (
+    MissingInstanceCredentialError,
+    authentication_headers,
+)
 from lmstudio_mcp.registry import InstanceConfig
 
 
@@ -19,12 +22,10 @@ class ModelState(StrEnum):
 
 class InventoryAdapter:
     def _headers(self, instance: InstanceConfig) -> dict[str, str]:
-        if instance.authentication_mode != "bearer_env":
-            return {}
-        token = os.environ.get(instance.credential_env or "")
-        if not token:
-            raise InventoryAuthError("CREDENTIAL_MISSING")
-        return {"Authorization": f"Bearer {token}"}
+        try:
+            return authentication_headers(instance)
+        except MissingInstanceCredentialError:
+            raise InventoryAuthError("CREDENTIAL_MISSING") from None
 
     async def list_models(
         self,

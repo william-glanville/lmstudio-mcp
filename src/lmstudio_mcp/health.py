@@ -1,8 +1,11 @@
-import os
 from enum import StrEnum
 
 import httpx
 
+from lmstudio_mcp.auth import (
+    MissingInstanceCredentialError,
+    authentication_headers,
+)
 from lmstudio_mcp.registry import InstanceConfig
 
 
@@ -47,17 +50,15 @@ class HealthResult:
 
 class HealthAdapter:
     async def check(self, instance: InstanceConfig) -> HealthResult:
-        headers: dict[str, str] = {}
-        if instance.authentication_mode == "bearer_env":
-            token = os.environ.get(instance.credential_env or "")
-            if not token:
-                return HealthResult(
-                    instance.instance_id,
-                    HealthState.AUTHENTICATION_FAILED,
-                    error_code="CREDENTIAL_MISSING",
-                    message="Configured credential environment variable is missing.",
-                )
-            headers["Authorization"] = f"Bearer {token}"
+        try:
+            headers = authentication_headers(instance)
+        except MissingInstanceCredentialError:
+            return HealthResult(
+                instance.instance_id,
+                HealthState.AUTHENTICATION_FAILED,
+                error_code="CREDENTIAL_MISSING",
+                message="Configured credential environment variable is missing.",
+            )
 
         timeout = httpx.Timeout(instance.connection_timeout_seconds)
         try:
