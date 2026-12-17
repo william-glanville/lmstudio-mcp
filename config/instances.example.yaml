@@ -9,7 +9,9 @@ instances:
     inference_timeout_seconds: 180
     max_concurrent_tasks: 1
     allow_automatic_loading: true
-    allow_automatic_unloading: false
+    allow_automatic_unloading: true
+    model_lifecycle_policy: MANAGED_IDLE_EVICTION
+    operating_mode: TRUSTED_EXCLUSIVE
     tags: [local]
 # Add explicit allowlisted HTTPS endpoints for trusted network hosts.
 # Never store tokens in this file; reference environment variables.

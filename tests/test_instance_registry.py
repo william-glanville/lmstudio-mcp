@@ -45,6 +45,19 @@ def test_example_registry_loads():
     assert registry.get("local-primary") is not None
 
 
+def test_model_lifecycle_policy_defaults_and_serializes_as_string():
+    instance = make_instance()
+    assert instance.model_lifecycle_policy == "RETAIN_LOADED"
+    values = instance.model_dump()
+    assert values["model_lifecycle_policy"] == "RETAIN_LOADED"
+    yaml.safe_dump(values)
+
+
+def test_invalid_model_lifecycle_policy_is_rejected():
+    with pytest.raises(ValueError):
+        make_instance(model_lifecycle_policy="EVICT_EVERYTHING")
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [

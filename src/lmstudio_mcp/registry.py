@@ -1,9 +1,22 @@
+from enum import StrEnum
 from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import urlparse
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
+
+
+class ModelLifecyclePolicy(StrEnum):
+    MANAGED_IDLE_EVICTION = "MANAGED_IDLE_EVICTION"
+    RETAIN_LOADED = "RETAIN_LOADED"
 
 
 class InstanceConfig(BaseModel):
@@ -20,7 +33,16 @@ class InstanceConfig(BaseModel):
     max_concurrent_tasks: int = Field(gt=0, le=256)
     allow_automatic_loading: bool = False
     allow_automatic_unloading: bool = False
+    model_lifecycle_policy: ModelLifecyclePolicy = ModelLifecyclePolicy.RETAIN_LOADED
     tags: list[str] = Field(default_factory=list)
+    operating_mode: str = "SHARED_UNVERIFIED"
+
+    @field_serializer("model_lifecycle_policy")
+    def serialize_model_lifecycle_policy(
+        self,
+        value: ModelLifecyclePolicy,
+    ) -> str:
+        return value.value
 
     @field_validator("instance_id")
     @classmethod
@@ -36,6 +58,15 @@ class InstanceConfig(BaseModel):
     def validate_authentication_mode(cls, value: str) -> str:
         if value not in {"none", "bearer_env"}:
             raise ValueError("authentication_mode must be 'none' or 'bearer_env'")
+        return value
+
+    @field_validator("operating_mode")
+    @classmethod
+    def validate_operating_mode(cls, value: str) -> str:
+        if value not in {"TRUSTED_EXCLUSIVE", "SHARED_UNVERIFIED"}:
+            raise ValueError(
+                "operating_mode must be 'TRUSTED_EXCLUSIVE' or 'SHARED_UNVERIFIED'"
+            )
         return value
 
     @field_validator("credential_env")

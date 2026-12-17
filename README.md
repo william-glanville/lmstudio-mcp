@@ -28,6 +28,30 @@ LM-01 provides Pydantic validation and loading of an explicit instance allowlist
 
 The health adapter does not load or unload models and does not infer or scan endpoints. MCP tool discovery and live health remain separate from offline tests.
 
+## LM-03A readiness and reservations
+
+LM-03A provides read-only readiness reporting and in-process workload reservations:
+
+- `instance_readiness`
+- `reserve_instance`
+- `renew_reservation`
+- `release_reservation`
+- `model_load_eligibility`
+
+Instances default to `SHARED_UNVERIFIED`, which blocks new workload admission. `TRUSTED_EXCLUSIVE` is an administrator-declared assumption and is not technically verified exclusivity. Reservations exist only within one MCP gateway process; a restart or second gateway process cannot recover or share them. No model loading or inference is implemented.
+
+## LM-03B controlled model loading
+
+LM-03B implements the `load_model` MCP tool with reservation ownership validation, LM-03A eligibility reuse, instance-scoped loading coordination, readiness polling and uncertain-outcome preservation. Administrator-approved installed models may be eligible even when RAM/VRAM is unknown, reported as `OPERATOR_PROVISIONED_UNVERIFIED`; explicit insufficiency still blocks loading. The approximate 16 GB model-size guideline is informational and never an automatic rejection threshold. Existing loaded-model preservation remains mandatory where eviction can occur. The loading endpoint is `POST /api/v1/models/load`; live loading is not executed without separate approval.
+
+## LM-03B.R3 managed model lifecycle
+
+The gateway can identify and unload loaded models only when its own workload, reservation and lifecycle tracking confirms they are idle. `idle_model_eligibility` reports workload state; `unload_idle_model` requires a valid authorising reservation and ownership credential. `load_model` can unload one eligible model before loading the exact model selected by Copilot. When multiple idle candidates exist and no safe choice can be established, the gateway returns `UNKNOWN` rather than choosing arbitrarily.
+
+`model_lifecycle_policy` supports `RETAIN_LOADED` (default) and `MANAGED_IDLE_EVICTION`. Managed eviction additionally requires `allow_automatic_unloading: true` and `TRUSTED_EXCLUSIVE`; the effective `local-primary` configuration enables it. The gateway protects active workloads, valid reservations, unresolved operations and recovery-required models. Unknown RAM/VRAM remains `OPERATOR_PROVISIONED_UNVERIFIED` under operator-managed provisioning; explicit resource insufficiency blocks loading.
+
+`TRUSTED_EXCLUSIVE` is an administrator-declared operating assumption, not a technical barrier to external applications. The gateway cannot observe their prompts or use, so idle status describes only gateway-tracked work. Reservations and lifecycle state are in-memory and single-process; restart or a second gateway process cannot recover or coordinate them. LM-03B.V Revision 3 switching was verified on `local-primary` and accepted with limitations: Nemotron was loaded, idle Phi was gateway-unloaded, and the test reservation was released. Resource capacity remains `OPERATOR_PROVISIONED_UNVERIFIED`.
+
 ## Internal resource access
 
 The project is being prepared for a future, separately authorised Internal Resource Gateway. That gateway will use explicit provider configuration and permissions for approved local files, network shares, internal databases and services. LM-00.A is architecture-only: no resource provider, filesystem tool, network client or database connection is implemented, and this capability does not depend on a local model.
