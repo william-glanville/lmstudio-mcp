@@ -2798,9 +2798,15 @@ class ReservationManager:
             "SUFFICIENT": "SUFFICIENT",
             "INSUFFICIENT": "INSUFFICIENT",
         }.get(resource_evidence, "OPERATOR_PROVISIONED_UNVERIFIED")
+        selected_unresolved_count = self._model_usage_counts(
+            instance_id,
+            model_id,
+        )[2]
 
         if health.state.value != "ONLINE":
             eligibility, reason = "BLOCKED", "INSTANCE_OFFLINE"
+        elif selected_unresolved_count:
+            eligibility, reason = "UNKNOWN", "RECOVERY_REQUIRED"
         elif model is None:
             eligibility, reason = "BLOCKED", "MODEL_NOT_INSTALLED"
         elif model.get("state") in {ModelState.UNAVAILABLE, ModelState.ERROR}:
@@ -2872,12 +2878,18 @@ class ReservationManager:
             "eviction_requirement": (
                 "REQUIRED" if unloading_required else "NONE"
             ),
+            "automatic_eviction": (
+                "PERMITTED"
+                if unloading_required
+                and eligibility == "ELIGIBLE"
+                and selected_idle_model is not None
+                else "PROHIBITED"
+            ),
             "loaded_model_ids": loaded_model_ids,
             "model_size_bytes": model.get("size_bytes") if model else None,
             "model_size_range_guideline_bytes": 16 * 1024 * 1024 * 1024,
             "reason_code": reason,
             "evidence_timestamp": self._utc_now().isoformat(),
-            "automatic_eviction": "PROHIBITED",
         }
 
     def _structured_error(

@@ -18,6 +18,7 @@ from lmstudio_mcp.inference import (
     InferenceExecutionError,
     InferenceResult,
 )
+from lmstudio_mcp.inventory import ModelState
 from lmstudio_mcp.reservations import (
     DEFAULT_LEASE_SECONDS,
     MAX_LEASE_SECONDS,
@@ -91,6 +92,7 @@ class TaskRecord:
     output_mode: str
     state: TaskState
     submitted_at: str
+    allow_model_lifecycle_changes: bool = True
     started_at: str | None = None
     completed_at: str | None = None
     reservation_id: str | None = None
@@ -102,6 +104,8 @@ class TaskRecord:
     result: str | dict[str, Any] | list[Any] | int | float | bool | None = None
     execution: dict[str, Any] | None = None
     inference_started: bool = False
+    inference_attempted: bool = False
+    observed_model_state: str | None = None
 
 
 class TaskManager:
@@ -133,6 +137,7 @@ class TaskManager:
         json_schema: dict[str, Any] | None = None,
         reservation_id: str | None = None,
         owner_credential: str | None = None,
+        allow_model_lifecycle_changes: bool = True,
     ) -> dict[str, Any]:
         if (
             not isinstance(task_id, str)
@@ -149,6 +154,17 @@ class TaskManager:
                 retry_safe=True,
             )
 
+        if type(allow_model_lifecycle_changes) is not bool:
+            return self._standalone_error(
+                task_id,
+                instance_id,
+                model_id,
+                "INVALID_REQUEST",
+                "validation",
+                "allow_model_lifecycle_changes must be a Boolean.",
+                retry_safe=True,
+            )
+
         fingerprint = self._fingerprint(
             instance_id,
             model_id,
@@ -159,6 +175,7 @@ class TaskManager:
             json_schema,
             reservation_id,
             owner_credential,
+            allow_model_lifecycle_changes,
         )
         async with self._task_lock:
             existing = self._tasks.get(task_id)
@@ -183,6 +200,7 @@ class TaskManager:
                 output_mode=output_mode,
                 state="PENDING",
                 submitted_at=self._now(),
+                allow_model_lifecycle_changes=allow_model_lifecycle_changes,
             )
             self._tasks[task_id] = record
 
@@ -372,50 +390,187 @@ class TaskManager:
                     record,
                     self._manager_failure(eligibility, reservation=True),
                 )
+            model_key = (record.instance_id, record.model_id)
+            if (
+                model_key in self._active_models
+                or model_key in self._unresolved_models
+            ):
+                return await self._fail_task(
+                    record,
+                    self._failure(
+                        "INSTANCE_BUSY",
+                        "admission",
+                        "Another execution or unresolved request protects the selected model.",
+                        retry_safe=True,
+                    ),
+                )
             if eligibility.get("eligibility") != "ELIGIBLE":
+                if record.allow_model_lifecycle_changes:
+                    return await self._fail_task(
+                        record,
+                        self._eligibility_failure(eligibility),
+                    )
+                if eligibility.get("eligibility") == "UNKNOWN":
+                    return await self._fail_restricted_residency(
+                        record,
+                        observed_model_state=self._observed_model_state(eligibility),
+                        reason_code=str(eligibility.get("reason_code", "UNKNOWN")),
+                        uncertain=True,
+                    )
+                if eligibility.get("model_loaded") is not True:
+                    reason_code = str(eligibility.get("reason_code", "UNKNOWN"))
+                    definitive_not_loaded = (
+                        eligibility.get("loading_required") is True
+                        or reason_code == "MODEL_NOT_INSTALLED"
+                    )
+                    return await self._fail_restricted_residency(
+                        record,
+                        observed_model_state=self._observed_model_state(eligibility),
+                        reason_code=reason_code,
+                        uncertain=not definitive_not_loaded,
+                    )
                 return await self._fail_task(
                     record,
                     self._eligibility_failure(eligibility),
                 )
 
-            if not eligibility.get("model_loaded"):
-                if eligibility.get("unloading_required"):
+            restricted_reservation_active = False
+            if not record.allow_model_lifecycle_changes:
+                record.observed_model_state = "LOADED"
+                if eligibility.get("model_loaded") is not True:
+                    reason_code = str(eligibility.get("reason_code", "UNKNOWN"))
+                    definitive_not_loaded = (
+                        eligibility.get("loading_required") is True
+                        or reason_code == "MODEL_NOT_INSTALLED"
+                    )
+                    return await self._fail_restricted_residency(
+                        record,
+                        observed_model_state=self._observed_model_state(eligibility),
+                        reason_code=reason_code,
+                        uncertain=not definitive_not_loaded,
+                    )
+
+                if record.reservation_status == "RESERVED":
+                    activated = self.reservation_manager.activate_reservation(
+                        reservation_id,
+                        reservation_credential,
+                    )
+                    if "error" in activated:
+                        return await self._fail_task(
+                            record,
+                            self._manager_failure(activated, reservation=True),
+                        )
+                    record.reservation_status = activated.get("reservation_state")
+                elif record.reservation_status != "ACTIVE":
                     return await self._fail_task(
                         record,
                         self._failure(
-                            "MODEL_LOAD_BLOCKED",
-                            "model",
-                            "Task execution will not automatically evict another loaded model.",
-                            retry_safe=True,
-                            details={
-                                "reason_code": eligibility.get("reason_code"),
-                                "idle_loaded_models": eligibility.get(
-                                    "idle_loaded_models",
-                                    [],
-                                ),
-                                "automatic_eviction": "PROHIBITED",
-                            },
+                            "RESERVATION_INVALID",
+                            "reservation",
+                            "The reservation is not in a state that can execute inference.",
+                            retry_safe=False,
                         ),
                     )
-                if eligibility.get("resource_assessment") != "SUFFICIENT":
-                    return await self._fail_task(
+                restricted_reservation_active = True
+
+                try:
+                    final_inventory = await self._await_before_deadline(
+                        self.reservation_manager.inventory_adapter.list_models(instance),
+                        deadline,
+                    )
+                except TimeoutError:
+                    return await self._fail_restricted_residency(
                         record,
-                        self._failure(
-                            "MODEL_LOAD_BLOCKED",
-                            "resource",
-                            "Automatic loading requires sufficient resource evidence.",
-                            retry_safe=True,
-                            details={
-                                "reason_code": eligibility.get("reason_code"),
-                                "resource_assessment": eligibility.get(
-                                    "resource_assessment",
-                                ),
-                                "resource_evidence": eligibility.get(
-                                    "resource_evidence",
-                                ),
-                            },
-                        ),
+                        observed_model_state="UNKNOWN",
+                        reason_code="MODEL_INVENTORY_TIMEOUT",
+                        uncertain=True,
                     )
+
+                models = final_inventory.get("models")
+                if "error" in final_inventory or not isinstance(models, list):
+                    return await self._fail_restricted_residency(
+                        record,
+                        observed_model_state="UNKNOWN",
+                        reason_code="MODEL_INVENTORY_UNKNOWN",
+                        uncertain=True,
+                    )
+                selected_model = next(
+                    (
+                        model
+                        for model in models
+                        if isinstance(model, dict)
+                        and model.get("model_id") == record.model_id
+                    ),
+                    None,
+                )
+                final_model_state = (
+                    selected_model.get("state")
+                    if selected_model is not None
+                    else None
+                )
+                record.observed_model_state = (
+                    str(final_model_state)
+                    if final_model_state is not None
+                    else "NOT_PRESENT"
+                )
+                if final_model_state != ModelState.LOADED:
+                    try:
+                        final_eligibility = await self._await_before_deadline(
+                            self.reservation_manager.model_load_eligibility(
+                                record.instance_id,
+                                record.model_id,
+                                reservation_id,
+                                reservation_credential,
+                            ),
+                            deadline,
+                        )
+                    except TimeoutError:
+                        return await self._fail_restricted_residency(
+                            record,
+                            observed_model_state=record.observed_model_state,
+                            reason_code="MODEL_STATE_UNKNOWN",
+                            uncertain=True,
+                        )
+                    reason_code = str(
+                        final_eligibility.get(
+                            "reason_code",
+                            "MODEL_STATE_UNKNOWN",
+                        )
+                    )
+                    if (
+                        "error" in final_eligibility
+                        or final_eligibility.get("eligibility") == "UNKNOWN"
+                        or reason_code
+                        in {"MODEL_LOADING", "MODEL_UNLOADING", "RECOVERY_REQUIRED"}
+                    ):
+                        return await self._fail_restricted_residency(
+                            record,
+                            observed_model_state=record.observed_model_state,
+                            reason_code=reason_code,
+                            uncertain=True,
+                        )
+                    if final_model_state == ModelState.INSTALLED or selected_model is None:
+                        return await self._fail_restricted_residency(
+                            record,
+                            observed_model_state=record.observed_model_state,
+                            reason_code=(
+                                "MODEL_NOT_LOADED"
+                                if selected_model is not None
+                                else "MODEL_NOT_INSTALLED"
+                            ),
+                            uncertain=False,
+                        )
+                    return await self._fail_restricted_residency(
+                        record,
+                        observed_model_state=record.observed_model_state,
+                        reason_code=reason_code,
+                        uncertain=True,
+                    )
+
+            if (
+                record.allow_model_lifecycle_changes
+                and not eligibility.get("model_loaded")
+            ):
                 load_timeout = self._model_load_timeout(
                     deadline,
                     instance.connection_timeout_seconds,
@@ -437,18 +592,16 @@ class TaskManager:
                     reservation_id,
                     reservation_credential,
                     load_timeout,
-                    allow_unloading=False,
                 )
                 record.reservation_status = load_result.get("reservation_status")
                 load_state = load_result.get("operation_status")
                 if load_state not in {"READY", "ALREADY_LOADED"}:
                     attempted = bool(load_result.get("loading_attempted"))
-                    uncertain = attempted and load_state in {
-                        "LOADING",
-                        "TIMED_OUT",
-                        "READINESS_UNKNOWN",
-                        "RECOVERY_REQUIRED",
-                    }
+                    uncertain = load_state == "RECOVERY_REQUIRED" or (
+                        attempted
+                        and load_state
+                        in {"LOADING", "TIMED_OUT", "READINESS_UNKNOWN"}
+                    )
                     return await self._fail_task(
                         record,
                         self._failure(
@@ -462,6 +615,10 @@ class TaskManager:
                                 "operation_status": load_state,
                                 "reason_code": load_result.get("reason_code"),
                                 "loading_attempted": attempted,
+                                "gateway_unloaded_models": load_result.get(
+                                    "gateway_unloaded_models",
+                                    [],
+                                ),
                             },
                         ),
                         state="RECOVERY_REQUIRED" if uncertain else "FAILED",
@@ -492,6 +649,13 @@ class TaskManager:
             except (TimeoutError, ValueError, httpx.HTTPError):
                 ready, readiness_reason = False, "READINESS_UNKNOWN"
             if not ready:
+                if not record.allow_model_lifecycle_changes:
+                    return await self._fail_restricted_residency(
+                        record,
+                        observed_model_state=record.observed_model_state or "UNKNOWN",
+                        reason_code=readiness_reason,
+                        uncertain=True,
+                    )
                 return await self._fail_task(
                     record,
                     self._failure(
@@ -519,28 +683,29 @@ class TaskManager:
                     ),
                 )
 
-            reservation_status = record.reservation_status
-            if reservation_status == "RESERVED":
-                activated = self.reservation_manager.activate_reservation(
-                    reservation_id,
-                    reservation_credential,
-                )
-                if "error" in activated:
+            if not restricted_reservation_active:
+                reservation_status = record.reservation_status
+                if reservation_status == "RESERVED":
+                    activated = self.reservation_manager.activate_reservation(
+                        reservation_id,
+                        reservation_credential,
+                    )
+                    if "error" in activated:
+                        return await self._fail_task(
+                            record,
+                            self._manager_failure(activated, reservation=True),
+                        )
+                    record.reservation_status = activated.get("reservation_state")
+                elif reservation_status != "ACTIVE":
                     return await self._fail_task(
                         record,
-                        self._manager_failure(activated, reservation=True),
+                        self._failure(
+                            "RESERVATION_INVALID",
+                            "reservation",
+                            "The reservation is not in a state that can execute inference.",
+                            retry_safe=False,
+                        ),
                     )
-                record.reservation_status = activated.get("reservation_state")
-            elif reservation_status != "ACTIVE":
-                return await self._fail_task(
-                    record,
-                    self._failure(
-                        "RESERVATION_INVALID",
-                        "reservation",
-                        "The reservation is not in a state that can execute inference.",
-                        retry_safe=False,
-                    ),
-                )
 
             self._active_models.add(model_key)
             self.reservation_manager.set_inference_operation(
@@ -565,6 +730,7 @@ class TaskManager:
                 )
 
             try:
+                record.inference_attempted = True
                 inference_result = await self.inference_adapter.execute(
                     instance,
                     record.model_id,
@@ -680,6 +846,16 @@ class TaskManager:
             return self._submission_response(record)
         except TimeoutError:
             await self._recover_gateway_reservation(record, gateway_owned)
+            if (
+                not record.allow_model_lifecycle_changes
+                and record.reservation_id is not None
+            ):
+                return await self._fail_restricted_residency(
+                    record,
+                    observed_model_state=record.observed_model_state or "UNKNOWN",
+                    reason_code="MODEL_STATE_UNKNOWN",
+                    uncertain=True,
+                )
             return await self._fail_task(
                 record,
                 self._failure(
@@ -699,6 +875,25 @@ class TaskManager:
                     "The MCP request ended while inference may still be running.",
                     retry_safe=False,
                 )
+            elif not record.allow_model_lifecycle_changes:
+                await self._recover_gateway_reservation(record, gateway_owned)
+                if record.reservation_id is not None:
+                    await self._fail_restricted_residency(
+                        record,
+                        observed_model_state=record.observed_model_state or "UNKNOWN",
+                        reason_code="MODEL_STATE_UNKNOWN",
+                        uncertain=True,
+                    )
+                else:
+                    await self._fail_task(
+                        record,
+                        self._failure(
+                            "TASK_INTERRUPTED",
+                            "cancellation",
+                            "The MCP request ended before restricted model residency was confirmed.",
+                            retry_safe=False,
+                        ),
+                    )
             elif record.state == "LOADING":
                 operation = self.reservation_manager.loading_operation_status(
                     record.reservation_id or "",
@@ -1035,6 +1230,20 @@ class TaskManager:
             if record.cleanup_error["code"] == "RECOVERY_REQUIRED":
                 failure["code"] = "RECOVERY_REQUIRED"
                 state = "RECOVERY_REQUIRED"
+        if not record.allow_model_lifecycle_changes:
+            failure = dict(failure)
+            details = dict(failure.get("details", {}))
+            details.update(
+                {
+                    "allow_model_lifecycle_changes": False,
+                    "observed_model_state": record.observed_model_state,
+                    "loading_attempted": False,
+                    "unloading_attempted": False,
+                    "inference_attempted": record.inference_attempted,
+                    "reservation_cleanup_status": record.reservation_status,
+                }
+            )
+            failure["details"] = details
         record.failure = failure
         self._transition(record, state)
         if state == "FAILED":
@@ -1042,6 +1251,79 @@ class TaskManager:
         if state != "RUNNING":
             record.owner_credential = None
         return self._submission_response(record)
+
+    async def _fail_restricted_residency(
+        self,
+        record: TaskRecord,
+        *,
+        observed_model_state: str,
+        reason_code: str,
+        uncertain: bool,
+    ) -> dict[str, Any]:
+        record.observed_model_state = observed_model_state
+        details = {
+            "reason_code": reason_code,
+            "allow_model_lifecycle_changes": False,
+            "observed_model_state": observed_model_state,
+            "loading_attempted": False,
+            "unloading_attempted": False,
+            "inference_attempted": record.inference_attempted,
+        }
+        if uncertain:
+            model_key = (record.instance_id, record.model_id)
+            self._unresolved_models.add(model_key)
+            if record.reservation_id and record.owner_credential:
+                protected = self.reservation_manager.mark_reservation_recovery_required(
+                    record.reservation_id,
+                    record.owner_credential,
+                )
+                if "error" in protected:
+                    error = protected["error"]
+                    record.cleanup_error = {
+                        "code": str(error.get("code", "RECOVERY_PROTECTION_FAILED")),
+                        "message": str(
+                            error.get(
+                                "message",
+                                "Reservation recovery protection failed.",
+                            )
+                        ),
+                    }
+                else:
+                    record.reservation_status = protected.get("reservation_state")
+            return await self._fail_task(
+                record,
+                self._failure(
+                    "RECOVERY_REQUIRED",
+                    "model",
+                    "The selected model's residency could not be established without a lifecycle change.",
+                    outcome_definitive=False,
+                    retry_safe=False,
+                    reconciliation_required=True,
+                    details=details,
+                ),
+                state="RECOVERY_REQUIRED",
+                release=False,
+            )
+        return await self._fail_task(
+            record,
+            self._failure(
+                "MODEL_NOT_LOADED",
+                "model",
+                "The explicitly selected model is not loaded; restricted tasks never load or unload models.",
+                retry_safe=True,
+                details=details,
+            ),
+        )
+
+    def _observed_model_state(self, eligibility: dict[str, Any]) -> str:
+        if eligibility.get("model_loaded") is True:
+            return ModelState.LOADED.value
+        if eligibility.get("loading_required") is True:
+            return ModelState.INSTALLED.value
+        reason_code = eligibility.get("reason_code")
+        if reason_code == "MODEL_NOT_INSTALLED":
+            return "NOT_PRESENT"
+        return str(reason_code or ModelState.UNKNOWN.value)
 
     async def _release_owned_reservation(
         self,
@@ -1142,6 +1424,18 @@ class TaskManager:
                     }
                 else:
                     record.reservation_status = protected.get("reservation_state")
+        details = {"http_status": http_status} if http_status is not None else {}
+        if not record.allow_model_lifecycle_changes:
+            details.update(
+                {
+                    "allow_model_lifecycle_changes": False,
+                    "observed_model_state": record.observed_model_state,
+                    "loading_attempted": False,
+                    "unloading_attempted": False,
+                    "inference_attempted": record.inference_attempted,
+                    "reservation_cleanup_status": record.reservation_status,
+                }
+            )
         failure = self._failure(
             code,
             category,
@@ -1149,7 +1443,7 @@ class TaskManager:
             outcome_definitive=False,
             retry_safe=retry_safe,
             reconciliation_required=True,
-            details={"http_status": http_status} if http_status is not None else None,
+            details=details or None,
         )
         record.failure = failure
         self._transition(
@@ -1301,7 +1595,7 @@ class TaskManager:
         }
 
     def _status_fields(self, record: TaskRecord) -> dict[str, Any]:
-        return {
+        response = {
             "task_id": record.task_id,
             "instance_id": record.instance_id,
             "model_id": record.model_id,
@@ -1328,7 +1622,16 @@ class TaskManager:
             "reservation_id": record.reservation_id,
             "reservation_ownership": record.reservation_ownership,
             "reservation_status": record.reservation_status,
+            "allow_model_lifecycle_changes": record.allow_model_lifecycle_changes,
         }
+        if not record.allow_model_lifecycle_changes:
+            response.update(
+                observed_model_state=record.observed_model_state,
+                loading_attempted=False,
+                unloading_attempted=False,
+                inference_attempted=record.inference_attempted,
+            )
+        return response
 
     def _status_response(self, record: TaskRecord) -> dict[str, Any]:
         response = self._status_fields(record)
@@ -1364,6 +1667,7 @@ class TaskManager:
         json_schema: dict[str, Any] | None,
         reservation_id: str | None,
         owner_credential: str | None,
+        allow_model_lifecycle_changes: bool,
     ) -> str:
         request = {
             "instance_id": instance_id,
@@ -1375,6 +1679,7 @@ class TaskManager:
             "json_schema": json_schema,
             "reservation_id": reservation_id,
             "owner_credential": owner_credential,
+            "allow_model_lifecycle_changes": allow_model_lifecycle_changes,
         }
         serialized = json.dumps(
             request,

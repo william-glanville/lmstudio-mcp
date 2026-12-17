@@ -4,6 +4,7 @@ import asyncio
 from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
+from pydantic import StrictBool
 
 from lmstudio_mcp.health import HealthAdapter
 from lmstudio_mcp.inventory import InventoryAdapter
@@ -280,6 +281,7 @@ async def submit_task(
     json_schema: dict[str, Any] | None = None,
     reservation_id: str | None = None,
     owner_credential: str | None = None,
+    allow_model_lifecycle_changes: StrictBool = True,
 ) -> dict[str, Any]:
     return await task_manager.submit_task(
         task_id,
@@ -292,6 +294,7 @@ async def submit_task(
         json_schema,
         reservation_id,
         owner_credential,
+        allow_model_lifecycle_changes,
     )
 
 

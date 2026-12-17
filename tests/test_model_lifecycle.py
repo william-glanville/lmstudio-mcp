@@ -144,6 +144,27 @@ async def test_idle_eligibility_protects_active_and_recovery_workloads():
 
 @respx.mock
 @pytest.mark.asyncio
+async def test_missing_model_with_unresolved_load_is_not_definitive_absence():
+    model_states = {"model-b": "loaded"}
+    mock_runtime(model_states)
+    manager = make_manager(model_states)
+    reservation = await reserve(manager, "model-b")
+    model_states.clear()
+    manager.set_loading_operation("test-primary", "model-b")
+
+    result = await manager.model_load_eligibility(
+        "test-primary",
+        "model-b",
+        reservation["reservation_id"],
+        reservation["owner_credential"],
+    )
+
+    assert result["eligibility"] == "UNKNOWN"
+    assert result["reason_code"] == "RECOVERY_REQUIRED"
+
+
+@respx.mock
+@pytest.mark.asyncio
 async def test_runtime_readiness_confirmation_polls_until_state_changes():
     instance = make_manager({"model-a": "loaded"}).registry.get("test-primary")
     assert instance is not None
@@ -482,6 +503,7 @@ async def test_multiple_idle_models_return_selection_unknown():
     assert result["reason_code"] == "IDLE_MODEL_SELECTION_UNKNOWN"
     assert result["unloading_required"] is True
     assert result["unload_model_id"] is None
+    assert result["automatic_eviction"] == "PROHIBITED"
 
 
 @respx.mock
@@ -491,6 +513,16 @@ async def test_load_unloads_only_idle_model_before_loading_selected_model():
     mock_runtime(model_states)
     manager = make_manager(model_states)
     reservation = await reserve(manager)
+    eligibility = await manager.model_load_eligibility(
+        "test-primary",
+        "model-b",
+        reservation["reservation_id"],
+        reservation["owner_credential"],
+    )
+    assert eligibility["eligibility"] == "ELIGIBLE"
+    assert eligibility["unloading_required"] is True
+    assert eligibility["unload_model_id"] == "model-a"
+    assert eligibility["automatic_eviction"] == "PERMITTED"
 
     unload_route = respx.post(f"{BASE_URL}/api/v1/models/unload").mock(
         side_effect=lambda request: (

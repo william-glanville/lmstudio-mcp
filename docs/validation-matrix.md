@@ -10,6 +10,9 @@
 | 03B.R3.F2 | terminal versus uncertain failure evidence, instance-scoped recovery, continuation diagnostics, subsequent authorised requests | none (live loading/unloading prohibited) |
 | 03B.V Revision 3 (ACCEPTED_WITH_LIMITATIONS) | live MCP switching, idle Phi eligibility and gateway unload, Nemotron readiness, reservation release, 99 regression tests | local-primary; resources OPERATOR_PROVISIONED_UNVERIFIED; exclusivity administrator-declared |
 | 04 (offline implementation) | mocked bounded inference API, explicit selection, timeout, JSON Schema, task lifecycle, ownership, failure isolation and MCP protocol | none; live inference NOT RUN |
+| 04.F1 (offline correction) | task loading through lifecycle manager, managed idle eviction, protected workloads, reservation ownership, independent unload/load outcomes and recovery | none; live model operations NOT RUN |
+| 04.F2 (offline correction) | per-task lifecycle restriction, post-ACTIVE residency check, uncertain-state protection, idempotency, MCP Boolean schema, mocked HTTP proof of no load/unload POSTs | none; live inference and model operations NOT RUN |
+| 04.F2.V1 | autouse HTTPX/socket egress guard, isolated MCP subprocess with empty test registry, strict invalid-Boolean rejection, reasoning-only truncation fixture | none; all outbound test traffic blocked or mocked |
 | 05 | Skill invokes tools, model selection, independent review | VS Code Copilot |
 | 06 | concurrency, recovery, observability, multi-instance mock and real smoke | local instance |
 
