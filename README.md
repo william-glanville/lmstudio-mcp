@@ -62,6 +62,12 @@ Default limits are 128 task-ID characters (hard maximum 256), 32 KiB per prompt 
 
 LM-04.F2 adds the optional `allow_model_lifecycle_changes` task parameter, defaulting to `true` for compatibility. When `false`, the task never invokes model loading or unloading: it requires the explicitly selected model to be loaded, activates its reservation before a fresh inventory and readiness check, and retains recovery protection if residency is uncertain. This restriction is per task and does not change instance lifecycle configuration. The task-level restriction and its HTTP request boundaries are verified offline; live inference and model operations remain NOT RUN.
 
+## LM-05 local-delegation Skill
+
+The repository source Skill is at `skills/lmstudio-local-delegation/SKILL.md`. It defines when GitHub Copilot may delegate bounded, authorised tasks through the LM Studio MCP gateway and requires independent review of model-generated results.
+
+The Skill grants no shell, filesystem-write, database, network, credential or internal-resource access. It does not install, publish or invoke itself. Installation and actual Copilot triggering require separate LM-05.V approval. See `docs/lm05-copilot-skill.md` and `docs/lm05-scenario-matrix.md`.
+
 ## Internal resource access
 
 The project is being prepared for a future, separately authorised Internal Resource Gateway. That gateway will use explicit provider configuration and permissions for approved local files, network shares, internal databases and services. LM-00.A is architecture-only: no resource provider, filesystem tool, network client or database connection is implemented, and this capability does not depend on a local model.
