@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "skill_identity": "lmstudio-local-delegation",
+  "entries": [
+    {
+      "relative_path": "SKILL.md",
+      "classification": "required",
+      "executable": false,
+      "justification": "Accepted Skill entry point and required frontmatter."
+    }
+  ]
+}

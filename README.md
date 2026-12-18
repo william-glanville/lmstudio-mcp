@@ -1,9 +1,9 @@
 # LM Studio Multi-Instance MCP Gateway
 
-**Status:** LM-00 through LM-03B.V Revision 3 are complete, with LM-03B.V accepted with limitations. LM-04 task execution is implemented and verified offline; live inference has not been run.
+**Status:** LM-00 through LM-05 are complete with documented limitations. LM-05.V and LM-05.V.E1 completed live-delegation and evidence reconciliation; LM-06 is the current offline operational-hardening gate. Live inference and model lifecycle operations require separate gate approval.
 
 ## Architecture
-Python 3.12+, official MCP Python SDK (stdio), HTTPX for LM Studio APIs, Pydantic for validation, pytest for tests. One configured local instance first; additional allowlisted network instances later. GitHub Copilot chooses both instance and model; gateway validates and executes without silent substitution.
+Python 3.15, official MCP Python SDK (stdio), HTTPX for LM Studio APIs, Pydantic for validation, pytest for tests. Python 3.15.2 is the validated interpreter. One configured local instance first; additional allowlisted network instances later. GitHub Copilot chooses both instance and model; gateway validates and executes without silent substitution.
 
 ## Workflow
 1. Open this folder in VS Code. Read `AGENTS.md`.
@@ -14,7 +14,7 @@ Python 3.12+, official MCP Python SDK (stdio), HTTPX for LM Studio APIs, Pydanti
 6. `prompts/07-skill-package.md` describes the reusable delegation Skill handback and packaging after LM-05.
 
 ## Initial setup (after Gate 00)
-Use a Python 3.12 virtual environment, install the project in editable mode with test dependencies, and run pytest. Gate 00 owns dependency selection and lock/pinning. Do not assume this scaffold is executable before Gate 00.
+Use a Python 3.15 virtual environment, install the project in editable mode with test dependencies, and run pytest. Gate 00 owns dependency selection and lock/pinning. Do not assume this scaffold is executable before Gate 00.
 
 ## Configuration
 See `config/instances.example.yaml`. Never commit real tokens or secrets. For remote instances, use approved TLS and authentication; do not bypass certificate verification. Do not network scan.

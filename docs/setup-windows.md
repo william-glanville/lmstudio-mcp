@@ -4,7 +4,7 @@
 
 - Windows 10 or Windows 11.
 - Visual Studio Code.
-- Python 3.12 or newer. Python 3.13 or newer is recommended for the supported package set.
+- Python 3.15.2 or compatible Python 3.15 interpreter.
 - Internet access during the initial dependency installation.
 
 LM Studio is not required for LM-00.
@@ -14,11 +14,11 @@ LM Studio is not required for LM-00.
 Open PowerShell in the repository root and run:
 
 ```powershell
-py -3.13 -m venv .venv
+py -3.15 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-If Python 3.13 is not available, select a direct Python 3.12+ executable and create the environment with that interpreter:
+If `py -3.15` is not available, select a direct Python 3.15 executable and create the environment with that interpreter:
 
 ```powershell
 & "C:\Python315\python.exe" -m venv .venv
@@ -50,21 +50,24 @@ Do not select a global `python`, a Windows Store alias, or an interpreter outsid
 
 ## MCP configuration
 
-For this repository, copy `.vscode/mcp.example.json` to `.vscode/mcp.json`. VS Code also exposes a user-level MCP configuration through the Command Palette entry `MCP: Open User Configuration`. Keep the stdio command in either location:
+The supported native workspace configuration is `.mcp.json`. VS Code also exposes the legacy `.vscode/mcp.json` format, but do not add duplicate registrations:
 
 ```json
 {
-  "servers": {
-    "lmstudio-gateway": {
+  "mcpServers": {
+    "lmstudio-mcp": {
       "type": "stdio",
-      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
-      "args": ["-m", "lmstudio_mcp.server"]
+      "command": "D:\\GitHub\\lmstudio-mcp\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "lmstudio_mcp.server"],
+      "tools": ["*"]
     }
   }
 }
 ```
 
-The placeholder entry point intentionally exits with a Gate 01-not-implemented message. LM-00 does not establish MCP tool discovery or LM Studio connectivity.
+Use the repository's approved interpreter and gateway module. Do not add `cwd`; registry resolution is relative to the installed gateway module and loads `config/instances.yaml` or falls back to `config/instances.example.yaml`.
+
+MCP activation is client-specific. Do not restart VS Code or terminate gateway processes unless a separate gate explicitly authorizes that action.
 
 ## Run tests and lint
 
@@ -74,15 +77,27 @@ The placeholder entry point intentionally exits with a Gate 01-not-implemented m
 .\.venv\Scripts\python.exe -m compileall -q src tests
 ```
 
+The autouse pytest fixture blocks unmocked outbound sockets. Offline MCP subprocess tests use an empty synthetic registry and must not be used to infer live LM Studio readiness.
+
 ## Configure the instance example
 
 Copy `config/instances.example.yaml` to `config/instances.yaml` only if local overrides are needed. `config/instances.yaml` is intentionally ignored by Git. Never commit credentials. Store secrets in environment variables and reference them with `credential_env`.
 
 The example endpoint `http://127.0.0.1:1234` is illustrative. LM-00 does not scan for, connect to, or modify LM Studio.
 
+## Operational safeguards
+
+- LM Studio health and inventory are read-only gateway operations.
+- Task execution is synchronous and process-local.
+- `submit_task` can acquire and release a gateway-owned reservation.
+- Use `allow_model_lifecycle_changes: false` when the selected model must already be loaded and task-initiated loading or unloading must be prohibited.
+- Do not repeat or force-release uncertain reservations.
+- Do not infer historical task or reservation state after a gateway restart.
+- Live inference, model loading, model unloading, downloads and restarts require separate authorization.
+
 ## Common setup failures
 
-- **No `py -3.13` command:** use an installed direct Python 3.12+ executable, or install a supported interpreter separately.
+- **No `py -3.15` command:** use an installed direct Python 3.15 executable, or install a supported interpreter separately.
 - **Activation is blocked:** do not change global execution policy. Invoke the virtual-environment executables directly with `.\.venv\Scripts\python.exe`.
 - **Wrong interpreter selected:** run `Python: Select Interpreter` and select `.venv\Scripts\python.exe`.
 - **A dependency is missing:** restore the lock set with `.\.venv\Scripts\python.exe -m pip install -r requirements.lock`.
@@ -94,7 +109,7 @@ Delete the project-local environment and recreate it:
 
 ```powershell
 Remove-Item -Recurse -Force .venv
-py -3.13 -m venv .venv
+py -3.15 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.lock
 .\.venv\Scripts\python.exe -m pip install --no-deps -e .

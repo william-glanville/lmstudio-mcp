@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "skill_identity": "lmstudio-local-delegation",
+  "acceptance_reference": "docs/LM-05-Acceptance.md",
+  "provenance_classification": "HISTORICALLY_VERIFIED",
+  "source_snapshot_identifier": "lmstudio-local-delegation-accepted-snapshot",
+  "files": [
+    {
+      "relative_path": "SKILL.md",
+      "size": 11194,
+      "sha256": "f4d615aaadf96f8fc9deb2a629e9a9088e7e4cc5a5567b3aa5df4ce1719a47fd"
+    }
+  ],
+  "baseline_establishment_date": "2026-12-19",
+  "evidence_limitations": [
+    "LM-05.V historical HTTP request-count evidence remains an accepted limitation.",
+    "Automatic phrase-based Skill triggering remains unverified.",
+    "ZIP installation and invocation remain not run."
+  ]
+}
