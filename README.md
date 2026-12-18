@@ -1,78 +1,154 @@
-# LM Studio Multi-Instance MCP Gateway
+# LM Studio MCP Gateway
 
-**Status:** LM-00 through LM-05 are complete with documented limitations. LM-05.V and LM-05.V.E1 completed live-delegation and evidence reconciliation; LM-06 is the current offline operational-hardening gate. Live inference and model lifecycle operations require separate gate approval.
+<img src="docs/assets/lmstudio-mcp-hero.svg" alt="GitHub Copilot delegates through the LM Studio MCP Gateway to managed inference instances" width="1600">
+
+**Status:** LM-00 through LM-06 are accepted with documented limitations. LM-05.V demonstrated controlled Skill-driven live delegation. LM-06 is accepted offline with live operational verification deferred. LM-07 provides deterministic, validated Skill release candidates.
+
+## Table of contents
+
+- [Overview](#overview)
+- [Implementation status](#implementation-status)
+- [Key capabilities](#key-capabilities)
+- [Architecture](#architecture)
+- [Quick start](#quick-start)
+- [MCP tools](#mcp-tools)
+- [User and operator guides](#user-and-operator-guides)
+- [Security](#security)
+- [Validation](#validation)
+- [Known limitations](#known-limitations)
+- [Roadmap](#roadmap)
+- [Documentation index](#documentation-index)
+
+## Overview
+
+GitHub Copilot selects the task, exact instance and exact model. The MCP gateway validates admission, coordinates reservations and model residency, and executes bounded task requests against LM Studio.
+
+The gateway does not silently substitute an instance or model. Copilot remains responsible for independently reviewing generated results.
+
+Repository Skill source: `skills/lmstudio-local-delegation/SKILL.md`.
+
+## Implementation status
+
+| Area | Evidence |
+|---|---|
+| Instance registry and health | Implemented; mocked and live health evidence |
+| Inventory and readiness | Implemented; isolated and live inventory evidence |
+| Reservations | Implemented; offline concurrency evidence |
+| Managed model lifecycle | Implemented; offline and controlled live switching evidence |
+| Bounded task execution | Implemented; structured output and live task evidence |
+| Delegation Skill | Implemented and accepted with limitations |
+| Skill packaging | Implemented; deterministic release candidates verified |
+| Live multi-instance operations | NOT VERIFIED |
+| Management UI | Proposed only |
+| Docker deployment | Proposed only |
+
+## Key capabilities
+
+- 15-tool stdio MCP gateway.
+- Explicit instance and model selection.
+- Read-only health and inventory tools.
+- Process-local workload reservations.
+- Managed loading and idle-model eviction under configured policy.
+- Bounded synchronous text and JSON task execution.
+- JSON Schema validation and truncation detection.
+- Instance-local failure isolation.
+- Offline network guards and isolated MCP testing.
 
 ## Architecture
-Python 3.15, official MCP Python SDK (stdio), HTTPX for LM Studio APIs, Pydantic for validation, pytest for tests. Python 3.15.2 is the validated interpreter. One configured local instance first; additional allowlisted network instances later. GitHub Copilot chooses both instance and model; gateway validates and executes without silent substitution.
 
-## Workflow
-1. Open this folder in VS Code. Read `AGENTS.md`.
-2. Submit `prompts/00-project-setup.md` to GitHub Copilot Agent.
-3. Review the LM-00 handback, then submit `prompts/00A-internal-resource-provisioning.md` for the LM-00.A architecture-only gate.
-4. Review the LM-00.A handback, then submit `prompts/01-instance-registry.md` only after separate approval.
-5. Continue sequentially through `prompts/06-operational-validation.md`, approving each gate independently.
-6. `prompts/07-skill-package.md` describes the reusable delegation Skill handback and packaging after LM-05.
+![Current MCP gateway architecture](docs/assets/lmstudio-mcp-architecture.svg)
 
-## Initial setup (after Gate 00)
-Use a Python 3.15 virtual environment, install the project in editable mode with test dependencies, and run pytest. Gate 00 owns dependency selection and lock/pinning. Do not assume this scaffold is executable before Gate 00.
+Copilot communicates with the gateway over stdio. The gateway uses HTTPX for the configured LM Studio endpoints and maintains process-local reservation and task state. LM Studio remains the inference provider.
 
-## Configuration
-See `config/instances.example.yaml`. Never commit real tokens or secrets. For remote instances, use approved TLS and authentication; do not bypass certificate verification. Do not network scan.
+See [architecture decisions](docs/architecture.md).
 
-## LM-01 instance registry
+## Quick start
 
-LM-01 provides Pydantic validation and loading of an explicit instance allowlist, read-only HTTP health checks and two MCP stdio tools:
+Use Python 3.15 and the repository virtual environment:
 
-- `list_instances`: lists configured instances without network access.
-- `instance_health`: checks only one explicitly configured and enabled instance.
+```powershell
+py -3.15 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.lock
+.\.venv\Scripts\python.exe -m pip install --no-deps -e .
+.\.venv\Scripts\python.exe -m pytest
+```
 
-The health adapter does not load or unload models and does not infer or scan endpoints. MCP tool discovery and live health remain separate from offline tests.
+For native VS Code MCP configuration, use `.mcp.json`:
 
-## LM-03A readiness and reservations
+```json
+{
+  "mcpServers": {
+    "lmstudio-mcp": {
+      "type": "stdio",
+      "command": "D:\\GitHub\\lmstudio-mcp\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "lmstudio_mcp.server"],
+      "tools": ["*"]
+    }
+  }
+}
+```
 
-LM-03A provides read-only readiness reporting and in-process workload reservations:
+See [docs/setup-windows.md](docs/setup-windows.md).
 
-- `instance_readiness`
-- `reserve_instance`
-- `renew_reservation`
-- `release_reservation`
-- `model_load_eligibility`
+## MCP tools
 
-Instances default to `SHARED_UNVERIFIED`, which blocks new workload admission. `TRUSTED_EXCLUSIVE` is an administrator-declared assumption and is not technically verified exclusivity. Reservations exist only within one MCP gateway process; a restart or second gateway process cannot recover or share them. No model loading or inference is implemented.
+Discovery and readiness: `list_instances`, `instance_health`, `list_models`, `model_info`, `instance_readiness`.
 
-## LM-03B controlled model loading
+Reservations: `reserve_instance`, `renew_reservation`, `release_reservation`.
 
-LM-03B implements the `load_model` MCP tool with reservation ownership validation, LM-03A eligibility reuse, instance-scoped loading coordination, readiness polling and uncertain-outcome preservation. Administrator-approved installed models may be eligible even when RAM/VRAM is unknown, reported as `OPERATOR_PROVISIONED_UNVERIFIED`; explicit insufficiency still blocks loading. The approximate 16 GB model-size guideline is informational and never an automatic rejection threshold. Existing loaded-model preservation remains mandatory where eviction can occur. The loading endpoint is `POST /api/v1/models/load`; live loading is not executed without separate approval.
+Lifecycle: `model_load_eligibility`, `idle_model_eligibility`, `unload_idle_model`, `load_model`.
 
-## LM-03B.R3 managed model lifecycle
+Task execution: `submit_task`, `task_status`, `cancel_task`.
 
-The gateway can identify and unload loaded models only when its own workload, reservation and lifecycle tracking confirms they are idle. `idle_model_eligibility` reports workload state; `unload_idle_model` requires a valid authorising reservation and ownership credential. `load_model` can unload one eligible model before loading the exact model selected by Copilot. When multiple idle candidates exist and no safe choice can be established, the gateway returns `UNKNOWN` rather than choosing arbitrarily.
+## User and operator guides
 
-`model_lifecycle_policy` supports `RETAIN_LOADED` (default) and `MANAGED_IDLE_EVICTION`. Managed eviction additionally requires `allow_automatic_unloading: true` and `TRUSTED_EXCLUSIVE`; the effective `local-primary` configuration enables it. The gateway protects active workloads, valid reservations, unresolved operations and recovery-required models. Unknown RAM/VRAM remains `OPERATOR_PROVISIONED_UNVERIFIED` under operator-managed provisioning; explicit resource insufficiency blocks loading.
+- [User guide](docs/user-guide.md)
+- [Operator guide](docs/operator-guide.md)
+- [Skill packaging](docs/skill-packaging.md)
+- [Windows setup](docs/setup-windows.md)
 
-`TRUSTED_EXCLUSIVE` is an administrator-declared operating assumption, not a technical barrier to external applications. The gateway cannot observe their prompts or use, so idle status describes only gateway-tracked work. Reservations and lifecycle state are in-memory and single-process; restart or a second gateway process cannot recover or coordinate them. LM-03B.V Revision 3 switching was verified on `local-primary` and accepted with limitations: Nemotron was loaded, idle Phi was gateway-unloaded, and the test reservation was released. Resource capacity remains `OPERATOR_PROVISIONED_UNVERIFIED`.
+## Security
 
-## LM-04 bounded task execution
+- Never commit credentials or put them in task prompts.
+- Do not delegate restricted material without applicable authorisation.
+- Delegated models receive no arbitrary shell, database, filesystem-write or network-scanning tools.
+- `TRUSTED_EXCLUSIVE` is administrator-declared and does not technically exclude external LM Studio clients.
+- Reservations and task history are process-local.
+- Reliable cancellation and durable asynchronous execution are not implemented.
 
-LM-04 adds synchronous `submit_task`, `task_status` and `cancel_task` tools. Submission requires an explicit task, instance, model, prompt, output mode, timeout and output-token limit. The gateway sends requests only to the selected instance's `/v1/chat/completions` endpoint; it does not select or fail over to another model or instance.
+## Validation
 
-Text output is returned as generated, without independent verification. JSON mode requires a caller-supplied JSON Schema, requests structured output, parses the response and validates it without repairing or regenerating invalid output. Task IDs and cached results are process-local; duplicates do not re-execute, but state does not survive restart. LM Studio cancellation is unsupported, so `cancel_task` never claims that inference stopped. Runtime uncertainty after a timeout or interrupted response keeps the reservation protected and blocks conflicting work on that instance.
+- LM-04: ACCEPTED_WITH_LIMITATIONS.
+- LM-05: ACCEPTED_WITH_LIMITATIONS.
+- LM-05.V.E1: PASS.
+- LM-06: ACCEPTED_WITH_LIMITATIONS; LM-06.V deferred.
+- LM-07: release-candidate packaging verified.
 
-Default limits are 128 task-ID characters (hard maximum 256), 32 KiB per prompt (maximum 32 KiB), 4,096 output tokens (maximum 4,096), 1 MiB per HTTP response (maximum 1 MiB), 256 KiB per structured result (maximum 256 KiB and no larger than the response limit), 64 KiB per JSON Schema (maximum 64 KiB), 3,600 seconds per task (maximum 3,600), and 300 seconds per model-load operation (maximum 300). `TaskExecutionLimits` permits values from 1 through each listed maximum. The configured instance inference timeout may be stricter. Model preparation reuses the reservation manager: it may unload a confirmed idle model only when `TRUSTED_EXCLUSIVE`, `MANAGED_IDLE_EVICTION`, and `allow_automatic_unloading` permit it, and existing workload and reservation safeguards pass. `RETAIN_LOADED`, protected workloads, unknown idle-model selection, and explicit resource insufficiency continue to block unsafe loading. Unknown resource telemetry alone does not block operator-provisioned models when the configured lifecycle policy permits loading. Offline tests use mocked LM Studio responses and a fail-closed AnyIO/socket egress guard; live inference remains NOT RUN and requires separate approval.
+The historical LM-05.V inference request count remains an accepted evidence limitation.
 
-LM-04.F2 adds the optional `allow_model_lifecycle_changes` task parameter, defaulting to `true` for compatibility. When `false`, the task never invokes model loading or unloading: it requires the explicitly selected model to be loaded, activates its reservation before a fresh inventory and readiness check, and retains recovery protection if residency is uncertain. This restriction is per task and does not change instance lifecycle configuration. The task-level restriction and its HTTP request boundaries are verified offline; live inference and model operations remain NOT RUN.
+## Known limitations
 
-## LM-05 local-delegation Skill
+- Python compatibility is assessed for the accepted Python 3.15 baseline.
+- A gateway restart loses process-local task and reservation state.
+- Live concurrent multi-instance inference is not verified.
+- Cancellation is not confirmed from a disconnected client.
+- External model residency changes cannot be observed.
+- Package installation and invocation are pending separate approval.
 
-The repository source Skill is at `skills/lmstudio-local-delegation/SKILL.md`. It defines when GitHub Copilot may delegate bounded, authorised tasks through the LM Studio MCP gateway and requires independent review of model-generated results.
+## Roadmap
 
-The Skill grants no shell, filesystem-write, database, network, credential or internal-resource access. It does not install, publish or invoke itself. Installation and actual Copilot triggering require separate LM-05.V approval. See `docs/lm05-copilot-skill.md` and `docs/lm05-scenario-matrix.md`.
+- [Management UI proposal](docs/roadmap-management-ui.md)
+- [Docker deployment proposal](docs/roadmap-docker-deployment.md)
+- [Internal-resource architecture](docs/internal-resource-architecture.md)
 
-## Internal resource access
+These roadmap documents describe future work and do not represent implemented capabilities.
 
-The project is being prepared for a future, separately authorised Internal Resource Gateway. That gateway will use explicit provider configuration and permissions for approved local files, network shares, internal databases and services. LM-00.A is architecture-only: no resource provider, filesystem tool, network client or database connection is implemented, and this capability does not depend on a local model.
+## Documentation index
 
-See `docs/internal-resource-architecture.md` for the proposed separation, identity boundaries, write safeguards and future gate sequence.
-
-## Acceptance
-Distinguish STATIC, XML/XSD, MOCK, LIVE CONNECTION, LIVE INFERENCE and USER-VERIFIED tests. `PASS_WITH_LIMITATIONS` is not equivalent to end-to-end PASS.
+- [Architecture decisions](docs/architecture.md)
+- [Validation matrix](docs/validation-matrix.md)
+- [LM-04 acceptance](docs/LM-04-Acceptance.md)
+- [LM-05 acceptance](docs/LM-05-Acceptance.md)
+- [LM-06 acceptance](docs/LM-06-Acceptance.md)
+- [LM-05 skill documentation](docs/lm05-copilot-skill.md)
+- [LM-05 scenario matrix](docs/lm05-scenario-matrix.md)

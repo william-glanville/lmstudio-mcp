@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+  <title id="title">Current LM Studio MCP Gateway architecture</title>
+  <desc id="desc">GitHub Copilot and VS Code connect through stdio to the MCP gateway, which uses HTTPX for health, inventory, lifecycle and task execution against LM Studio.</desc>
+  <rect width="1600" height="900" fill="#F5F8FC"/>
+  <g font-family="Segoe UI,Arial">
+    <rect x="80" y="260" width="300" height="380" rx="28" fill="#101B2E"/>
+    <text x="230" y="340" text-anchor="middle" fill="#27C4D8" font-size="32" font-weight="700">VS Code</text>
+    <text x="230" y="390" text-anchor="middle" fill="#F5F8FC" font-size="24">GitHub Copilot</text>
+    <text x="230" y="470" text-anchor="middle" fill="#F5F8FC" font-size="20">Selects task</text>
+    <text x="230" y="510" text-anchor="middle" fill="#F5F8FC" font-size="20">Selects model</text>
+    <text x="230" y="550" text-anchor="middle" fill="#F5F8FC" font-size="20">Reviews result</text>
+  </g>
+  <path d="M380 450H520" stroke="#334B68" stroke-width="12" stroke-linecap="round"/>
+  <text x="450" y="420" text-anchor="middle" fill="#334B68" font-family="Segoe UI,Arial" font-size="18">stdio MCP</text>
+  <g>
+    <rect x="520" y="140" width="560" height="620" rx="32" fill="#334B68"/>
+    <text x="800" y="210" text-anchor="middle" fill="#F5F8FC" font-family="Segoe UI,Arial" font-size="34" font-weight="700">MCP Gateway</text>
+    <g fill="#101B2E" stroke="#27C4D8" stroke-width="4">
+      <rect x="580" y="260" width="200" height="100" rx="16"/><rect x="820" y="260" width="200" height="100" rx="16"/>
+      <rect x="580" y="400" width="200" height="100" rx="16"/><rect x="820" y="400" width="200" height="100" rx="16"/>
+      <rect x="580" y="540" width="200" height="100" rx="16"/><rect x="820" y="540" width="200" height="100" rx="16"/>
+    </g>
+    <g fill="#F5F8FC" font-family="Segoe UI,Arial" font-size="18" text-anchor="middle">
+      <text x="680" y="300">Registry</text><text x="920" y="300">Health</text>
+      <text x="680" y="440">Inventory</text><text x="920" y="440">Reservations</text>
+      <text x="680" y="580">Lifecycle</text><text x="920" y="580">Task execution</text>
+    </g>
+  </g>
+  <path d="M1080 450H1220" stroke="#24A67A" stroke-width="12" stroke-linecap="round"/>
+  <text x="1150" y="420" text-anchor="middle" fill="#334B68" font-family="Segoe UI,Arial" font-size="18">HTTPX</text>
+  <g>
+    <rect x="1220" y="250" width="300" height="400" rx="28" fill="#F5F8FC" stroke="#24A67A" stroke-width="6"/>
+    <text x="1370" y="320" text-anchor="middle" fill="#101B2E" font-family="Segoe UI,Arial" font-size="28" font-weight="700">LM Studio</text>
+    <g fill="#24A67A">
+      <rect x="1260" y="370" width="220" height="64" rx="12"/>
+      <rect x="1260" y="460" width="220" height="64" rx="12"/>
+      <rect x="1260" y="550" width="220" height="64" rx="12"/>
+    </g>
+    <g fill="#101B2E" font-family="Segoe UI,Arial" font-size="18" text-anchor="middle">
+      <text x="1370" y="410">Health and inventory</text>
+      <text x="1370" y="500">Model residency</text>
+      <text x="1370" y="590">Chat completion</text>
+    </g>
+  </g>
+</svg>

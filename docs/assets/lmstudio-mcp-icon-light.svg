@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+  <title id="title">LM Studio MCP Gateway light icon</title>
+  <desc id="desc">A light-themed gateway symbol for white documentation backgrounds.</desc>
+  <rect width="1024" height="1024" rx="224" fill="#F5F8FC"/>
+  <rect x="204" y="204" width="616" height="616" rx="128" fill="#334B68" stroke="#27C4D8" stroke-width="36"/>
+  <circle cx="512" cy="512" r="170" fill="#101B2E" stroke="#24A67A" stroke-width="32"/>
+  <circle cx="512" cy="512" r="64" fill="#27C4D8"/>
+  <g fill="none" stroke="#27C4D8" stroke-width="36" stroke-linecap="round">
+    <path d="M512 342V192M512 682v150M342 512H192M682 512h150"/>
+  </g>
+</svg>

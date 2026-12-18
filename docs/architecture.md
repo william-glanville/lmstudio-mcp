@@ -20,3 +20,28 @@
 - LM-04 task execution is synchronous, bounded and process-local. `submit_task` uses the caller-selected model through `/v1/chat/completions`; task IDs are fingerprinted for in-process idempotency, and JSON results are validated with the supplied JSON Schema. `task_status` reports gateway knowledge without claiming durable history. Cancellation is unsupported and uncertain inference outcomes remain protected through the reservation manager.
 - The task path delegates model preparation to the existing reservation manager. Under `TRUSTED_EXCLUSIVE` and `MANAGED_IDLE_EVICTION`, with `allow_automatic_unloading: true`, it may unload one confirmed eligible idle model before loading the exact selected model. Protected workloads, unresolved operations, `RETAIN_LOADED`, ambiguous idle-model selection, and explicit resource insufficiency remain blocking conditions. Unknown RAM/VRAM telemetry alone does not block operator-provisioned models when policy permits loading. Response, prompt, schema, output-token and duration limits are enforced before returning results. Live inference is not part of offline validation.
 - LM-04.F2 adds a per-task `allow_model_lifecycle_changes` restriction (default `true`). When `false`, the task skips model preparation, requires the selected model to be loaded and ready, activates its existing reservation before a fresh inventory check, and preserves reservation recovery protection when residency is uncertain. It does not alter instance lifecycle policy or permit model/instance substitution.
+
+## MCP tool inventory
+
+The gateway registers 15 stdio tools:
+
+- Discovery and readiness: `list_instances`, `instance_health`, `list_models`, `model_info`, `instance_readiness`.
+- Reservations: `reserve_instance`, `renew_reservation`, `release_reservation`.
+- Lifecycle: `model_load_eligibility`, `idle_model_eligibility`, `unload_idle_model`, `load_model`.
+- Tasks: `submit_task`, `task_status`, `cancel_task`.
+
+`submit_task` is the preferred gateway-managed reservation path. `allow_model_lifecycle_changes=false` requires the exact selected model to be loaded and prevents task-initiated loading or unloading.
+
+## Skill packaging
+
+The accepted repository source is `skills/lmstudio-local-delegation/SKILL.md`. The existing workspace copy is `.github/skills/lmstudio-local-delegation/SKILL.md`.
+
+`scripts/build-skill-package.py`, `packaging/skill-source-baseline.json` and `packaging/skill-package-allowlist.json` implement deterministic, offline package validation and immutable release-directory publication.
+
+Packaging does not install or activate the Skill. LM-07 release candidates remain separate from release approval and installation approval.
+
+## Documentation boundary
+
+The user guide, operator guide and architecture assets describe implemented behavior and accepted limitations.
+
+The management UI and Docker roadmap documents describe future proposals only. They do not represent implemented authentication, deployment, persistent coordination or provider-isolation infrastructure.
